@@ -223,7 +223,7 @@ fun CrearEventoScreen(
                     CampoTextoPulzi(
                         valor = formState.fecha,
                         onValorChange = onFechaChange,
-                        placeholder = "24 may.",
+                        placeholder = "AAAA-MM-DD",
                         iconoInicial = PulziIcons.Calendar,
                         modifier = Modifier.weight(1f)
                     )

@@ -25,14 +25,15 @@ import com.example.pulzy.ui.theme.*
 
 @Composable
 fun LoginScreen(
-    onLoginSuccess: () -> Unit,
+    onLogin: (String, String) -> Unit,
     onNavigateToRegister: () -> Unit,
-    onUserEntered: (String) -> Unit = {},
+    error: String? = null,
+    busy: Boolean = false,
     modifier: Modifier = Modifier,
-    initialNombre: String = "matias.estudiante",
-    initialPassword: String = "pulzi2026"
+    initialCorreo: String = "",
+    initialPassword: String = ""
 ) {
-    var nombre by rememberSaveable { mutableStateOf(initialNombre) }
+    var correo by rememberSaveable { mutableStateOf(initialCorreo) }
     var password by rememberSaveable { mutableStateOf(initialPassword) }
 
     Column(
@@ -95,10 +96,10 @@ fun LoginScreen(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 PulziField(
-                    value = nombre,
-                    onValueChange = { nombre = it },
-                    label = "Nombre o usuario",
-                    placeholder = "Ingresa tu nombre o usuario"
+                    value = correo,
+                    onValueChange = { correo = it },
+                    label = "Correo electrónico",
+                    placeholder = "tu@universidad.edu"
                 )
 
                 PulziField(
@@ -109,12 +110,14 @@ fun LoginScreen(
                     isPassword = true
                 )
 
-                Spacer(Modifier.height(2.dp))
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(4.dp))
 
                 PulziButton(
-                    text = "Entrar",
-                    onClick = { onUserEntered(nombre); onLoginSuccess() },
-                    variant = PulziButtonVariant.Primary
+                    text = if (busy) "Ingresando…" else "Entrar  →",
+                    onClick = { onLogin(correo, password) },
+                    variant = PulziButtonVariant.Primary,
+                    enabled = !busy
                 )
             }
         }
@@ -178,16 +181,19 @@ fun LoginScreen(
 
 @Composable
 fun RegisterScreen(
-    onRegisterSuccess: () -> Unit,
+    onRegister: (String, String, String, String, Set<String>) -> Unit,
     onNavigateToLogin: () -> Unit,
-    onRegistrationData: (String, String, Set<String>) -> Unit = { _, _, _ -> },
+    error: String? = null,
+    busy: Boolean = false,
     modifier: Modifier = Modifier,
-    initialNombre: String = "Camila Flores",
-    initialPassword: String = "lapaz2026",
-    initialUniversidad: String = "UPB",
+    initialNombre: String = "",
+    initialCorreo: String = "",
+    initialPassword: String = "",
+    initialUniversidad: String = "UMSA",
     initialTemas: Set<String> = setOf("Música", "Cultura", "Comunidad")
 ) {
     var nombre by rememberSaveable { mutableStateOf(initialNombre) }
+    var correo by rememberSaveable { mutableStateOf(initialCorreo) }
     var password by rememberSaveable { mutableStateOf(initialPassword) }
     var universidad by rememberSaveable { mutableStateOf(initialUniversidad) }
 
@@ -271,6 +277,13 @@ fun RegisterScreen(
                 )
 
                 PulziField(
+                    value = correo,
+                    onValueChange = { correo = it },
+                    label = "Correo electrónico",
+                    placeholder = "tu@universidad.edu"
+                )
+
+                PulziField(
                     value = password,
                     onValueChange = { password = it },
                     label = "Contraseña",
@@ -337,15 +350,14 @@ fun RegisterScreen(
                     }
                 }
 
-                Spacer(Modifier.height(4.dp))
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                Spacer(Modifier.height(8.dp))
 
                 PulziButton(
-                    text = "Continuar",
-                    onClick = {
-                        onRegistrationData(nombre, universidad, selectedTemas)
-                        onRegisterSuccess()
-                    },
-                    variant = PulziButtonVariant.Primary
+                    text = if (busy) "Creando cuenta…" else "Continuar  →",
+                    onClick = { onRegister(correo, password, nombre, universidad, selectedTemas) },
+                    variant = PulziButtonVariant.Primary,
+                    enabled = !busy
                 )
             }
         }
@@ -380,9 +392,9 @@ fun RegisterScreen(
 fun LoginScreenSamplePreview() {
     PulzyTheme {
         LoginScreen(
-            onLoginSuccess = {},
+            onLogin = { _, _ -> },
             onNavigateToRegister = {},
-            initialNombre = "matias.estudiante",
+            initialCorreo = "matias@umsa.bo",
             initialPassword = "pulzi2026"
         )
     }
@@ -393,9 +405,9 @@ fun LoginScreenSamplePreview() {
 fun LoginScreenEmptyPreview() {
     PulzyTheme {
         LoginScreen(
-            onLoginSuccess = {},
+            onLogin = { _, _ -> },
             onNavigateToRegister = {},
-            initialNombre = "",
+            initialCorreo = "",
             initialPassword = ""
         )
     }
@@ -406,9 +418,10 @@ fun LoginScreenEmptyPreview() {
 fun RegisterScreenSamplePreview() {
     PulzyTheme {
         RegisterScreen(
-            onRegisterSuccess = {},
+            onRegister = { _, _, _, _, _ -> },
             onNavigateToLogin = {},
             initialNombre = "Camila Flores",
+            initialCorreo = "camila@umsa.bo",
             initialPassword = "lapaz2026",
             initialUniversidad = "UPB",
             initialTemas = setOf("Música", "Cultura", "Comunidad")

@@ -1,5 +1,7 @@
 package com.example.pulzy
 
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.pulzy.model.PerfilCuenta
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -25,14 +27,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import com.example.pulzy.di.GeocodingContainer
 import com.example.pulzy.di.WeatherContainer
-import com.example.pulzy.model.AccesoLocal
-import com.example.pulzy.model.DemoEvents
-import com.example.pulzy.model.Establecimiento
-import com.example.pulzy.model.Event
-import com.example.pulzy.model.Evento
-import com.example.pulzy.model.RolLocal
 import com.example.pulzy.model.UbicacionEvento
-import com.example.pulzy.model.Usuario
 import com.example.pulzy.ui.*
 import com.example.pulzy.ui.evento.CrearEventoFormState
 import com.example.pulzy.ui.evento.CrearEventoRoute
@@ -40,8 +35,6 @@ import com.example.pulzy.ui.theme.*
 import com.example.pulzy.ui.ubicacion.UbicacionEventoViewModel
 import com.example.pulzy.ui.weather.WeatherUiState
 import com.example.pulzy.ui.weather.WeatherViewModel
-import java.math.BigDecimal
-import java.util.Date
 import kotlinx.coroutines.delay
 
 private val ubicacionEstablecimientoPorDefecto = UbicacionEvento(
@@ -82,7 +75,8 @@ fun PulziApp(
     showSplash: Boolean = true,
     initialDestination: PulziDestination = PulziDestination.Login,
     ubicacionViewModel: UbicacionEventoViewModel? = null,
-    weatherViewModel: WeatherViewModel? = null
+    weatherViewModel: WeatherViewModel? = null,
+    appViewModel: AppViewModel = viewModel()
 ) {
     val weatherUiState by weatherViewModel?.uiState?.collectAsState()
         ?: remember { mutableStateOf(WeatherUiState()) }
@@ -91,20 +85,14 @@ fun PulziApp(
     var currentDestination by rememberSaveable { mutableStateOf(initialDestination) }
     var selectedTab by rememberSaveable { mutableStateOf("Inicio") }
 
-    var usuario by remember { mutableStateOf(Usuario()) }
-    var eventosCatalogo by remember { mutableStateOf(DemoEvents.list) }
-    val eventosDominio = remember { DemoEvents.eventos.toMutableMap() }
     var formCrearEvento by remember { mutableStateOf(CrearEventoFormState()) }
-
-    val userLikedTopics = usuario.temas
-    val savedEventIds = usuario.eventosGuardados
-    var eventsInitialFilter by rememberSaveable {
-        mutableStateOf("Todos")
-    }
-
-    val onToggleSave: (String) -> Unit = { id ->
-        eventosDominio[id]?.let { usuario = usuario.alternarGuardado(it) }
-    }
+    val state by appViewModel.state.collectAsState()
+    val eventStore by appViewModel.eventStore.collectAsState()
+    val bookingStore by appViewModel.bookingStore.collectAsState()
+    val paymentStore by appViewModel.paymentStore.collectAsState()
+    val socialStore by appViewModel.socialStore.collectAsState()
+    val usuario = state.usuario ?: remember { PerfilCuenta() }
+    val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
     LaunchedEffect(Unit) {
         if (loading) {
@@ -112,54 +100,48 @@ fun PulziApp(
             loading = false
         }
     }
+    LaunchedEffect(state.usuario?.id) {
+        if (state.usuario == null && currentDestination in listOf(PulziDestination.Main, PulziDestination.CreateEvent)) {
+            currentDestination = PulziDestination.Login
+        } else if (state.usuario != null && currentDestination in listOf(PulziDestination.Login, PulziDestination.Register)) {
+            selectedTab = "Inicio"
+            currentDestination = PulziDestination.Main
+        }
+    }
 
+    BackHandler(enabled = !loading && currentDestination == PulziDestination.CreateEvent) { currentDestination = PulziDestination.Main }
     BackHandler(enabled = !loading && currentDestination == PulziDestination.Register) {
+        appViewModel.clearError()
         currentDestination = PulziDestination.Login
     }
-
-    BackHandler(enabled = !loading && currentDestination == PulziDestination.CreateEvent) {
-        currentDestination = PulziDestination.Main
-    }
-
     BackHandler(enabled = !loading && currentDestination == PulziDestination.Main && selectedTab != "Inicio") {
         selectedTab = "Inicio"
     }
+
+    val onToggleSave: (String) -> Unit = appViewModel::saveEvent
 
     if (loading) {
         SplashScreen()
     } else {
         when (currentDestination) {
-            PulziDestination.Login -> {
-                LoginScreen(
-                    onUserEntered = { nombre ->
-                        usuario = Usuario(nombre = nombre.ifBlank { "Estudiante PULZI" })
-                    },
-                    onLoginSuccess = {
-                        selectedTab = "Inicio"
-                        currentDestination = PulziDestination.Main
-                    },
-                    onNavigateToRegister = {
-                        currentDestination = PulziDestination.Register
-                    }
-                )
-            }
-            PulziDestination.Register -> {
-                RegisterScreen(
-                    onRegistrationData = { nombre, universidad, temas ->
-                        usuario = Usuario(
-                            nombre = nombre.ifBlank { "Estudiante PULZI" },
-                            universidad = universidad.ifBlank { "UPB" }
-                        ).elegirTemas(temas)
-                    },
-                    onRegisterSuccess = {
-                        selectedTab = "Inicio"
-                        currentDestination = PulziDestination.Main
-                    },
-                    onNavigateToLogin = {
-                        currentDestination = PulziDestination.Login
-                    }
-                )
-            }
+            PulziDestination.Login -> LoginScreen(
+                onLogin = appViewModel::login,
+                onNavigateToRegister = {
+                    appViewModel.clearError()
+                    currentDestination = PulziDestination.Register
+                },
+                error = state.error,
+                busy = state.busy
+            )
+            PulziDestination.Register -> RegisterScreen(
+                onRegister = appViewModel::register,
+                onNavigateToLogin = {
+                    appViewModel.clearError()
+                    currentDestination = PulziDestination.Login
+                },
+                error = state.error,
+                busy = state.busy
+            )
             PulziDestination.CreateEvent -> {
                 val vm = ubicacionViewModel ?: remember {
                     UbicacionEventoViewModel(
@@ -168,6 +150,8 @@ fun PulziApp(
                         ubicacionEstablecimientoInicial = ubicacionEstablecimientoPorDefecto
                     )
                 }
+                if (state.error != null) AlertDialog(onDismissRequest = appViewModel::clearError, text = { Text(state.error.orEmpty()) },
+                    confirmButton = { TextButton(onClick = appViewModel::clearError) { Text("Entendido") } })
                 CrearEventoRoute(
                     formState = formCrearEvento,
                     ubicacionViewModel = vm,
@@ -178,59 +162,12 @@ fun PulziApp(
                         currentDestination = PulziDestination.Main
                     },
                     onPublicarEvento = { form, ubicacionConfirmada ->
-                        val nuevoNumero = eventosCatalogo.size + 1
-                        val nuevoId = "evt_$nuevoNumero"
-                        val lugarTexto = form.lugarDescriptivo.trim()
-                            .ifBlank { ubicacionConfirmada.direccionLegible }
-                        val precioLimpio = form.precioPorPersona.trim()
-                        val precioNumero = precioLimpio
-                            .replace(Regex("[^0-9.]"), "")
-                            .toBigDecimalOrNull() ?: BigDecimal.ZERO
-                        val esGratis = precioNumero.signum() == 0
-
-                        val nuevoEventoUi = Event(
-                            id = nuevoId,
-                            title = form.titulo.trim(),
-                            topic = DemoEvents.topics.first(),
-                            date = "${form.fecha.trim()} · ${form.hora.trim()}",
-                            location = lugarTexto,
-                            description = form.descripcion.trim()
-                                .ifBlank { "Evento publicado desde PULZI Business." },
-                            organizer = form.establecimientoNombre,
-                            isFree = esGratis,
-                            cardBgColor = Color(0xFFE8DBFF),
-                            ubicacion = ubicacionConfirmada
-                        )
-
-                        val establecimiento = Establecimiento(
-                            id = nuevoNumero,
-                            nombre = form.establecimientoNombre,
-                            direccion = ubicacionEstablecimientoPorDefecto.direccionLegible,
-                            cuentaDeCobro = "",
-                            responsable = AccesoLocal(
-                                id = nuevoNumero,
-                                usuario = Usuario(id = -nuevoNumero, nombre = form.establecimientoNombre),
-                                rol = RolLocal.ADMINISTRADOR
-                            ),
-                            ubicacion = ubicacionEstablecimientoPorDefecto
-                        )
-                        val nuevoEventoDominio = Evento(
-                            id = nuevoNumero,
-                            titulo = nuevoEventoUi.title,
-                            fecha = Date(),
-                            cupo = form.cupo.toIntOrNull() ?: 50,
-                            precioPorPersona = precioNumero,
-                            tema = DemoEvents.catalogoTemas.first(),
-                            establecimiento = establecimiento,
-                            ubicacion = ubicacionConfirmada
-                        )
-                        establecimiento.crearEvento(nuevoEventoDominio)
-                        eventosDominio[nuevoId] = nuevoEventoDominio
-                        eventosCatalogo = listOf(nuevoEventoUi) + eventosCatalogo
-
+                        val published = appViewModel.publishMappedEvent(form.titulo, "${form.fecha} ${form.hora}", ubicacionConfirmada,
+                            form.lugarDescriptivo, form.descripcion, form.cupo, form.precioPorPersona)
+                        if (!published) return@CrearEventoRoute
                         formCrearEvento = CrearEventoFormState()
                         vm.onCancelar()
-                        eventsInitialFilter = "Todos"
+                        appViewModel.setEventFilter("Todos")
                         selectedTab = "Eventos"
                         currentDestination = PulziDestination.Main
                     },
@@ -244,11 +181,11 @@ fun PulziApp(
                     containerColor = Paper,
                     bottomBar = {
                         PulziBottomBar(
-                            selectedTab = selectedTab,
+                            selectedTab = when (selectedTab) { "Planes" -> "Grupos"; "Business" -> "Eventos"; else -> selectedTab },
                             savedCount = savedEventIds.size,
                             onSelectTab = { title ->
                                 if (title == "Eventos" && selectedTab != "Eventos") {
-                                    eventsInitialFilter = "Todos"
+                                    appViewModel.setEventFilter("Todos")
                                 }
                                 selectedTab = title
                             }
@@ -260,8 +197,9 @@ fun PulziApp(
                         "Eventos" -> EventsScreen(
                             savedEventIds = savedEventIds,
                             onToggleSave = onToggleSave,
-                            events = eventosCatalogo,
-                            initialFilter = eventsInitialFilter,
+                            events = eventStore.events,
+                            initialFilter = state.eventFilter,
+                            onBusinessClick = { selectedTab = "Business" },
                             userInitials = userInitials,
                             onAvatarClick = { selectedTab = "Perfil" },
                             onCreateEventClick = {
@@ -270,27 +208,87 @@ fun PulziApp(
                             weather = weatherSnapshot,
                             modifier = Modifier.padding(padding)
                         )
-                        "Perfil" -> ProfileScreen(
-                            usuario = usuario,
-                            onUpdateLikedTopics = { usuario = usuario.elegirTemas(it) },
-                            onPhotoSelected = { usuario = usuario.cambiarFoto(it) },
-                            onNavigateToSavedEvents = {
-                                eventsInitialFilter = "★ Guardados"
-                                selectedTab = "Eventos"
-                            },
-                            onLogout = {
-                                usuario = Usuario()
-                                currentDestination = PulziDestination.Login
-                            },
-                            modifier = Modifier.padding(padding)
-                        )
+                    "Business" -> BusinessScreen(
+                        events = eventStore.events,
+                        establishments = eventStore.establishments,
+                        savedEventIds = savedEventIds,
+                        onToggleSave = onToggleSave,
+                        canManage = { appViewModel.canManage(it, usuario.id) },
+                        onCloseRegistration = appViewModel::closeEvent,
+                        onCreateEstablishment = appViewModel::createEstablishment,
+                        onSetAccess = appViewModel::setVenueAccess,
+                        onCreateEvent = appViewModel::createEvent,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
+                    "Planes" -> PlansScreen(
+                        userId = usuario.id,
+                        events = eventStore.events,
+                        plans = bookingStore.plans,
+                        reservations = bookingStore.reservations,
+                        payments = paymentStore.payments,
+                        receipts = paymentStore.receipts,
+                        onRegisterPayment = appViewModel::registerPayment,
+                        onConfirmPayment = appViewModel::confirmPayment,
+                        onRejectPayment = appViewModel::rejectPayment,
+                        onCreatePlan = appViewModel::createPlan,
+                        onAddParticipant = appViewModel::addParticipant,
+                        onRespond = appViewModel::respondToPlan,
+                        onReserve = appViewModel::reserve,
+                        onCancel = appViewModel::cancelReservation,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
+                    "Grupos" -> SocialScreen(
+                        onOpenPlans = { selectedTab = "Planes" },
+                        userId = usuario.id,
+                        groups = appViewModel.myGroups(usuario.id),
+                        invitations = appViewModel.myInvitations(usuario.id),
+                        connections = appViewModel.myConnections(usuario.id),
+                        moments = socialStore.moments,
+                        comments = socialStore.comments,
+                        messagesFor = { appViewModel.conversation(usuario.id, it) },
+                        onCreateGroup = appViewModel::createGroup,
+                        onInvite = appViewModel::inviteToGroup,
+                        onRespondInvite = appViewModel::respondToInvite,
+                        onRequestConnection = appViewModel::requestConnection,
+                        onAcceptConnection = appViewModel::acceptConnection,
+                        onBlockConnection = appViewModel::blockConnection,
+                        onSendMessage = appViewModel::sendMessage,
+                        onPostMoment = appViewModel::postMoment,
+                        onComment = appViewModel::comment,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
+                    "Perfil" -> ProfileScreen(
+                        usuario = usuario.copy(eventosGuardados = savedEventIds),
+                        groupCount = socialStore.groups.count { usuario.id in it.memberIds },
+                        planCount = bookingStore.plans.count { usuario.id in it.participants },
+                        onUpdateLikedTopics = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, usuario.fotoUri, it) },
+                        onPhotoSelected = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, it, usuario.temas) },
+                        onUpdateProfile = { nombre, universidad ->
+                            appViewModel.updateProfile(nombre, universidad, usuario.fotoUri, usuario.temas)
+                        },
+                        onRequestVerification = appViewModel::requestVerification,
+                        onReviewVerification = appViewModel::reviewVerification,
+                        error = state.error,
+                        onNavigateToSavedEvents = {
+                            appViewModel.setEventFilter("★ Guardados")
+                            selectedTab = "Eventos"
+                        },
+                        onLogout = {
+                            appViewModel.logout()
+                            currentDestination = PulziDestination.Login
+                        },
+                        modifier = Modifier.padding(padding)
+                    )
                         else -> HomeScreen(
-                            userLikedTopics = userLikedTopics,
+                            userLikedTopics = usuario.temas,
                             savedEventIds = savedEventIds,
                             onToggleSave = onToggleSave,
-                            events = eventosCatalogo,
+                            events = eventStore.events,
                             onNavigateToEvents = { topicFilter ->
-                                eventsInitialFilter = topicFilter ?: "Todos"
+                                appViewModel.setEventFilter(topicFilter ?: "Todos")
                                 selectedTab = "Eventos"
                             },
                             userName = usuario.nombre,
@@ -314,6 +312,7 @@ private fun PulziBottomBar(
     val navItems: List<Pair<String, ImageVector>> = listOf(
         "Inicio" to PulziIcons.Home,
         "Eventos" to PulziIcons.Calendar,
+        "Grupos" to PulziIcons.Users,
         "Perfil" to PulziIcons.User
     )
 

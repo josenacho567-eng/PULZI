@@ -1,5 +1,6 @@
 package com.example.pulzy.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,26 +33,40 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.example.pulzy.R
 import com.example.pulzy.model.DemoEvents
-import com.example.pulzy.model.Usuario
+import com.example.pulzy.model.PerfilCuenta
+import com.example.pulzy.model.VerificationStatus
 import com.example.pulzy.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen(
-    usuario: Usuario,
+    usuario: PerfilCuenta,
     onUpdateLikedTopics: (Set<String>) -> Unit,
     onPhotoSelected: (String) -> Unit,
+    onUpdateProfile: (String, String) -> Unit,
+    onRequestVerification: (String) -> Unit,
+    onReviewVerification: (Boolean) -> Unit,
+    groupCount: Int = 0,
+    planCount: Int = 0,
+    error: String? = null,
     onNavigateToSavedEvents: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val userLikedTopics = usuario.temas
     val savedEventIds = usuario.eventosGuardados
+    var nombre by remember(usuario.id) { mutableStateOf(usuario.nombre) }
+    var universidad by remember(usuario.id) { mutableStateOf(usuario.universidad) }
+    var correoUniversitario by remember(usuario.id) { mutableStateOf(usuario.correoUniversitario.orEmpty()) }
     val context = LocalContext.current
-    val photo = remember(usuario.fotoUri) {
-        usuario.fotoUri?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(uri.toUri())?.use(BitmapFactory::decodeStream)
-            }.getOrNull()
+    val photo by produceState<Bitmap?>(initialValue = null, usuario.fotoUri) {
+        value = withContext(Dispatchers.IO) {
+            usuario.fotoUri?.let { uri ->
+                runCatching {
+                    context.contentResolver.openInputStream(uri.toUri())?.use(BitmapFactory::decodeStream)
+                }.getOrNull()
+            }
         }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -93,9 +108,10 @@ fun ProfileScreen(
                         .clickable { photoPicker.launch("image/*") },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (photo != null) {
+                    val currentPhoto = photo
+                    if (currentPhoto != null) {
                         Image(
-                            bitmap = photo.asImageBitmap(),
+                            bitmap = currentPhoto.asImageBitmap(),
                             contentDescription = "Foto de perfil",
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -128,52 +144,43 @@ fun ProfileScreen(
                     )
                 }
 
-                PulziStatusPill(
-                    text = "Universidad verificada",
-                    tone = StatusTone.Green,
-                    leadingIcon = PulziIcons.Shield
-                )
+                Text("ID para invitaciones: ${usuario.id}", color = Muted, fontSize = 12.sp)
             }
 
-            // Tarjeta de verificación universitaria estilo Figma (.verification-card)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(GreenSoft)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    imageVector = PulziIcons.Shield,
-                    contentDescription = null,
-                    tint = Green,
-                    modifier = Modifier.size(20.dp)
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Editar perfil", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                PulziField(nombre, { nombre = it }, "Nombre")
+                PulziField(universidad, { universidad = it }, "Universidad")
+                PulziButton("Guardar cambios", { onUpdateProfile(nombre, universidad) })
+                HorizontalDivider()
+                Text("Verificación universitaria (demostración)", fontWeight = FontWeight.Bold, color = Ink)
+                Text(
+                    when (usuario.verificacion) {
+                        VerificationStatus.NONE -> "Sin solicitud"
+                        VerificationStatus.PENDING -> "Solicitud pendiente"
+                        VerificationStatus.APPROVED -> "Aprobada en esta demostración; el correo no fue comprobado"
+                        VerificationStatus.REJECTED -> "Rechazada en esta demostración"
+                    },
+                    color = Ink
                 )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = "Perfil universitario activo",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Green
-                    )
-                    Text(
-                        text = usuario.correo.ifBlank { "${usuario.universidad} · Comunidad estudiantil" },
-                        fontSize = 12.sp,
-                        color = Green.copy(alpha = 0.85f)
-                    )
+                PulziField(correoUniversitario, { correoUniversitario = it }, "Correo universitario")
+                PulziButton("Solicitar verificación", { onRequestVerification(correoUniversitario) })
+                if (usuario.verificacion == VerificationStatus.PENDING) {
+                    Text("Acción de demostración: decide la solicitud localmente.", color = Ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onReviewVerification(true) }) { Text("Aprobar demo") }
+                        TextButton(onClick = { onReviewVerification(false) }) { Text("Rechazar demo") }
+                    }
                 }
-                Icon(
-                    imageVector = PulziIcons.Check,
-                    contentDescription = null,
-                    tint = Green,
-                    modifier = Modifier.size(18.dp)
-                )
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
+        }
+
 
             // Sección interactiva de intereses estilo Figma (.interest-list)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -247,8 +254,8 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.SpaceAround
                 ) {
                     ProfileStatItem(value = "${savedEventIds.size}", label = "Guardados")
-                    ProfileStatItem(value = "${userLikedTopics.size}", label = "Intereses")
-                    ProfileStatItem(value = "${usuario.planes.size}", label = "Planes")
+                    ProfileStatItem(value = "$groupCount", label = "Grupos")
+                    ProfileStatItem(value = "$planCount", label = "Planes")
                 }
                 HorizontalDivider(thickness = 1.dp, color = Line)
             }
@@ -368,10 +375,13 @@ private fun ProfileMenuItem(
 private fun ProfileScreenPreview() {
     PulzyTheme {
         ProfileScreen(
-            usuario = Usuario(nombre = "María Rivera", universidad = "UMSA")
-                .alternarGuardado(DemoEvents.eventos.getValue("evt_1")),
+            usuario = PerfilCuenta(nombre = "María Rivera", universidad = "UMSA")
+                ,
             onUpdateLikedTopics = {},
             onPhotoSelected = {},
+            onUpdateProfile = { _, _ -> },
+            onRequestVerification = {},
+            onReviewVerification = {},
             onNavigateToSavedEvents = {},
             onLogout = {}
         )
