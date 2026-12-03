@@ -11,5 +11,6 @@ data class Event(
     val description: String,
     val organizer: String,
     val isFree: Boolean = true,
-    val cardBgColor: Color = Color.White
+    val cardBgColor: Color = Color.White,
+    val ubicacion: UbicacionEvento? = null
 )

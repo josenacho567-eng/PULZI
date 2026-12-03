@@ -1,6 +1,8 @@
 package com.example.pulzy.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,8 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,65 +38,67 @@ fun LoginScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream)
+            .background(Paper)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-            .safeDrawingPadding(),
+            .safeDrawingPadding()
+            .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Spacer(Modifier.height(8.dp))
-
-        // Cabecera institucional PULZI
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "PULZI  ✦",
-                color = Violet,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = "LA PAZ, BOLIVIA  •  A TU RITMO",
-                color = Violet,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
-            )
+        // Cabecera PULZI. estilo Figma
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PulziBrandMark(fontSize = 28.sp)
+            PulziStatusPill(text = "ESTUDIANTE", tone = StatusTone.Purple)
         }
 
-        Spacer(Modifier.height(4.dp))
-
-        // Títulos de la pantalla
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Títulos con punto de acento amarillo
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Inicio de sesión",
-                fontSize = 32.sp,
+                text = "LA PAZ, BOLIVIA · A TU RITMO",
+                color = Violet,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Ink
+                letterSpacing = 1.2.sp
             )
             Text(
-                text = "Bienvenido de vuelta. Conecta con eventos, grupos y la vida universitaria paceña.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.copy(alpha = 0.75f)
+                text = buildAnnotatedString {
+                    append("Inicio de sesión ")
+                    withStyle(SpanStyle(color = AccentDot)) { append("•") }
+                },
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Ink,
+                letterSpacing = (-0.8).sp
+            )
+            Text(
+                text = "Bienvenido de vuelta. Descubre eventos y planes con tu comunidad universitaria.",
+                fontSize = 14.sp,
+                color = Muted,
+                lineHeight = 20.sp
             )
         }
 
-        // Tarjeta con formulario
+        // Tarjeta blanca limpia con borde Line
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, Line),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 PulziField(
                     value = nombre,
                     onValueChange = { nombre = it },
                     label = "Nombre o usuario",
-                    placeholder = "Ingresa cualquier nombre o usuario"
+                    placeholder = "Ingresa tu nombre o usuario"
                 )
 
                 PulziField(
@@ -101,10 +109,10 @@ fun LoginScreen(
                     isPassword = true
                 )
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
 
                 PulziButton(
-                    text = "Entrar  →",
+                    text = "Entrar",
                     onClick = { onUserEntered(nombre); onLoginSuccess() },
                     variant = PulziButtonVariant.Primary
                 )
@@ -119,39 +127,49 @@ fun LoginScreen(
         ) {
             Text(
                 text = "¿No tienes una cuenta?",
-                color = Ink.copy(alpha = 0.75f),
-                fontSize = 15.sp
+                color = Muted,
+                fontSize = 14.sp
             )
             TextButton(onClick = onNavigateToRegister) {
                 Text(
                     text = "Crear cuenta",
                     color = Violet,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 14.sp
                 )
             }
         }
 
         Spacer(Modifier.weight(1f, fill = false))
 
-        // Tarjeta informativa inferior
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color(0xFFE8DBFF)),
-            shape = RoundedCornerShape(20.dp)
+        // Banner informativo estilo Figma (.saved-banner)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(VioletSoft)
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text("✦", fontSize = 24.sp, color = Violet)
+            Icon(
+                imageVector = PulziIcons.Shield,
+                contentDescription = null,
+                tint = Violet,
+                modifier = Modifier.size(20.dp)
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "Hecho para estudiantes de La Paz.\nExplora sin restricciones ni barreras.",
+                    text = "Hecho para estudiantes de La Paz",
                     fontSize = 13.sp,
-                    color = Ink,
-                    lineHeight = 18.sp
+                    fontWeight = FontWeight.Bold,
+                    color = Violet
+                )
+                Text(
+                    text = "Planes reales, música y cultura universitaria sin complicaciones.",
+                    fontSize = 12.sp,
+                    color = Ink.copy(alpha = 0.78f),
+                    lineHeight = 17.sp
                 )
             }
         }
@@ -189,56 +207,60 @@ fun RegisterScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Cream)
+            .background(Paper)
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-            .safeDrawingPadding(),
+            .safeDrawingPadding()
+            .padding(horizontal = 22.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
-        Spacer(Modifier.height(4.dp))
-
-        // Cabecera institucional
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "PULZI  ✦",
-                color = Violet,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Black
-            )
-            Text(
-                text = "REGISTRO DE ESTUDIANTE",
-                color = Violet,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.sp
-            )
+        // Cabecera PULZI.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PulziBrandMark(fontSize = 28.sp)
+            PulziStatusPill(text = "REGISTRO", tone = StatusTone.Purple)
         }
 
         // Títulos
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(
-                text = "Crear cuenta",
-                fontSize = 32.sp,
+                text = "REGISTRO DE ESTUDIANTE",
+                color = Violet,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Ink
+                letterSpacing = 1.2.sp
             )
             Text(
-                text = "Crea tu perfil universitario para acceder a planes y eventos a tu medida.",
-                style = MaterialTheme.typography.bodyLarge,
-                color = Ink.copy(alpha = 0.75f)
+                text = buildAnnotatedString {
+                    append("Crear cuenta ")
+                    withStyle(SpanStyle(color = AccentDot)) { append("•") }
+                },
+                fontSize = 30.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = Ink,
+                letterSpacing = (-0.8).sp
+            )
+            Text(
+                text = "Crea tu perfil universitario para descubrir planes y eventos a tu medida.",
+                fontSize = 14.sp,
+                color = Muted,
+                lineHeight = 20.sp
             )
         }
 
-        // Tarjeta con formulario
+        // Tarjeta con formulario estilo Figma
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(24.dp),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, Line),
+            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(22.dp),
+                    .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 PulziField(
@@ -260,68 +282,65 @@ fun RegisterScreen(
                     value = universidad,
                     onValueChange = { universidad = it },
                     label = "Universidad (opcional)",
-                    placeholder = "Ej. UMSA, UCB, UNIFRANZ, EMI..."
+                    placeholder = "Ej. UMSA, UCB, UPB, UNIFRANZ..."
                 )
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Temas",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Elige los intereses que te mueven:",
-                        fontSize = 13.sp,
-                        color = Ink.copy(alpha = 0.65f)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Tus intereses",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Ink
+                        )
+                        Text(
+                            text = "${selectedTemas.size} elegidos",
+                            fontSize = 11.sp,
+                            color = Muted
+                        )
+                    }
 
-                    FlowRow (
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         availableTemas.forEach { tema ->
                             val isSelected = selectedTemas.contains(tema)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    selectedTemas = if (isSelected) {
-                                        selectedTemas - tema
-                                    } else {
-                                        selectedTemas + tema
+                            Surface(
+                                color = if (isSelected) Violet else Color.White,
+                                contentColor = if (isSelected) Color.White else Ink,
+                                shape = RoundedCornerShape(20.dp),
+                                border = BorderStroke(1.dp, if (isSelected) Violet else Line),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable {
+                                        selectedTemas = if (isSelected) {
+                                            selectedTemas - tema
+                                        } else {
+                                            selectedTemas + tema
+                                        }
                                     }
-                                },
-                                label = {
-                                    Text(
-                                        text = tema,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 13.sp
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Violet,
-                                    selectedLabelColor = Color.White,
-                                    containerColor = Cream,
-                                    labelColor = Ink
-                                ),
-                                border = FilterChipDefaults.filterChipBorder(
-                                    enabled = true,
-                                    selected = isSelected,
-                                    borderColor = if (isSelected) Violet else Ink.copy(alpha = 0.15f),
-                                    selectedBorderColor = Violet,
-                                    borderWidth = 1.dp
-                                ),
-                                shape = RoundedCornerShape(12.dp)
-                            )
+                            ) {
+                                Text(
+                                    text = tema,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
 
                 PulziButton(
-                    text = "Continuar  →",
+                    text = "Continuar",
                     onClick = {
                         onRegistrationData(nombre, universidad, selectedTemas)
                         onRegisterSuccess()
@@ -339,20 +358,20 @@ fun RegisterScreen(
         ) {
             Text(
                 text = "¿Ya tienes cuenta?",
-                color = Ink.copy(alpha = 0.75f),
-                fontSize = 15.sp
+                color = Muted,
+                fontSize = 14.sp
             )
             TextButton(onClick = onNavigateToLogin) {
                 Text(
                     text = "Ya tengo cuenta",
                     color = Violet,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp
+                    fontSize = 14.sp
                 )
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 

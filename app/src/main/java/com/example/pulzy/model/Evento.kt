@@ -3,9 +3,18 @@ package com.example.pulzy.model
 import java.math.BigDecimal
 import java.util.Date
 
-class Evento(val id: Int, val titulo: String, val fecha: Date, val cupo: Int,
-             val precioPorPersona: BigDecimal, val tema: Tema, val establecimiento: Establecimiento) {
+class Evento(
+    val id: Int,
+    val titulo: String,
+    val fecha: Date,
+    val cupo: Int,
+    val precioPorPersona: BigDecimal,
+    val tema: Tema,
+    val establecimiento: Establecimiento,
+    val ubicacion: UbicacionEvento? = establecimiento.ubicacion
+) {
     init { require(cupo >= 0 && precioPorPersona.signum() >= 0) }
+    val direccionVisible: String get() = ubicacion?.direccionLegible ?: establecimiento.direccionVisible
     private val inscripciones = mutableListOf<Reserva>()
     val reservas get() = inscripciones.toList()
     var abierto = true
