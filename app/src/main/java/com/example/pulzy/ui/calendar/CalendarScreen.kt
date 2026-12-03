@@ -39,7 +39,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.pulzy.domain.model.DayForecast
 import com.example.pulzy.domain.model.Holiday
+import com.example.pulzy.domain.model.WeatherSnapshot
+import kotlin.math.roundToInt
 import com.example.pulzy.ui.PulziIcons
 import com.example.pulzy.ui.theme.Ink
 import com.example.pulzy.ui.theme.Line
@@ -65,6 +69,7 @@ import java.util.Locale
 @Composable
 fun CalendarDialog(
     viewModel: CalendarViewModel = remember { CalendarViewModel(CalendarContainer.getHolidaysByYearUseCase) },
+    weatherSnapshot: WeatherSnapshot? = null,
     onDismiss: () -> Unit
 ) {
     Dialog(
@@ -107,7 +112,8 @@ fun CalendarDialog(
                 }
 
                 CalendarRoute(
-                    viewModel = viewModel
+                    viewModel = viewModel,
+                    weatherSnapshot = weatherSnapshot
                 )
             }
         }
@@ -121,6 +127,7 @@ fun CalendarDialog(
 fun CalendarRoute(
     viewModel: CalendarViewModel,
     modifier: Modifier = Modifier,
+    weatherSnapshot: WeatherSnapshot? = null,
     onDaySelected: ((LocalDate) -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -134,7 +141,8 @@ fun CalendarRoute(
             onDaySelected?.invoke(date)
         },
         onRetry = viewModel::retry,
-        modifier = modifier
+        modifier = modifier,
+        weatherSnapshot = weatherSnapshot
     )
 }
 
@@ -150,7 +158,8 @@ fun CalendarScreen(
     onNextMonth: () -> Unit,
     onDaySelected: (LocalDate) -> Unit,
     onRetry: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    weatherSnapshot: WeatherSnapshot? = null
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -207,6 +216,16 @@ fun CalendarScreen(
             // Si hay un feriado seleccionado al tocar un día
             uiState.selectedHoliday?.let { holiday ->
                 TarjeFeriadoSeleccionado(holiday = holiday)
+            }
+
+            // Pronóstico del clima o aviso de límite de 5 días para el día seleccionado
+            uiState.selectedDay?.let { selectedDate ->
+                val forecast = weatherSnapshot?.forecastFor(selectedDate)
+                if (forecast != null) {
+                    TarjetaClimaSeleccionado(forecast = forecast)
+                } else {
+                    TarjetaClimaFueraDeRango()
+                }
             }
         }
     }
@@ -490,6 +509,58 @@ private fun TarjeFeriadoSeleccionado(holiday: Holiday) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun TarjetaClimaSeleccionado(forecast: DayForecast) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = Color.White
+        ),
+        border = BorderStroke(1.dp, Line),
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = forecast.condition.emoji,
+                fontSize = 22.sp
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Pronóstico clima: ${forecast.condition.label}",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Ink
+                )
+                Text(
+                    text = "Máx ${forecast.maxTemperature.roundToInt()}° / Mín ${forecast.minTemperature.roundToInt()}°${forecast.rainProbability?.let { " · 🌧 $it% prob. lluvia" } ?: ""}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TarjetaClimaFueraDeRango() {
+    Surface(
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = "El pronóstico está disponible solo para los próximos 5 días",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+        )
     }
 }
 

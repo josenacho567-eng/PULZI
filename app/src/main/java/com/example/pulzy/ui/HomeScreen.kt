@@ -23,9 +23,11 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pulzy.domain.model.WeatherSnapshot
 import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Event
 import com.example.pulzy.ui.theme.*
+import com.example.pulzy.ui.weather.WeatherChip
 
 @Composable
 fun HomeScreen(
@@ -36,7 +38,8 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     events: List<Event> = DemoEvents.list,
     userName: String = "Estudiante PULZI",
-    onNavigateToProfile: () -> Unit = {}
+    onNavigateToProfile: () -> Unit = {},
+    weather: WeatherSnapshot? = null
 ) {
     var selectedEventId by rememberSaveable { mutableStateOf<String?>(null) }
     val selectedEventForDetail = remember(selectedEventId, events) {
@@ -100,6 +103,9 @@ fun HomeScreen(
                     color = Muted
                 )
             }
+
+            // Tarjeta de clima de La Paz
+            WeatherChip(weather = weather)
 
             // Tarjeta morada destacada estilo Figma (.next-plan)
             Card(
@@ -312,12 +318,17 @@ fun HomeScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     recommendedEvents.forEach { event ->
                         val isSaved = savedEventIds.contains(event.id)
+                        val forecast = if (event.esAlAireLibre && event.fechaHora != null) {
+                            weather?.forecastFor(event.fechaHora.toLocalDate())
+                        } else null
+
                         EventCard(
                             event = event,
                             isSaved = isSaved,
                             onToggleSave = { onToggleSave(event.id) },
                             onDetailClick = { selectedEventId = event.id },
-                            compact = true
+                            compact = true,
+                            forecast = forecast
                         )
                     }
                 }
@@ -420,7 +431,8 @@ fun HomeScreen(
             event = event,
             isSaved = savedEventIds.contains(event.id),
             onToggleSave = { onToggleSave(event.id) },
-            onDismiss = { selectedEventId = null }
+            onDismiss = { selectedEventId = null },
+            weather = weather
         )
     }
 }
