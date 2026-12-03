@@ -16,7 +16,12 @@ class LatLngAuthInterceptor(
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val original = chain.request()
-        val esAutosuggest = original.url.host.startsWith("suggest.") ||
+        val host = original.url.host
+        if (!host.endsWith("latlng.work") && !host.contains("localhost") && !host.contains("127.0.0.1")) {
+            return chain.proceed(original)
+        }
+
+        val esAutosuggest = host.startsWith("suggest.") ||
             original.url.encodedPath.contains("autosuggest")
 
         val apiKey = if (esAutosuggest && mapsKey.isNotBlank()) mapsKey else serverKey

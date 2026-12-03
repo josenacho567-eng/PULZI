@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import com.example.pulzy.di.GeocodingContainer
+import com.example.pulzy.di.WeatherContainer
 import com.example.pulzy.model.AccesoLocal
 import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Establecimiento
@@ -37,6 +38,8 @@ import com.example.pulzy.ui.evento.CrearEventoFormState
 import com.example.pulzy.ui.evento.CrearEventoRoute
 import com.example.pulzy.ui.theme.*
 import com.example.pulzy.ui.ubicacion.UbicacionEventoViewModel
+import com.example.pulzy.ui.weather.WeatherUiState
+import com.example.pulzy.ui.weather.WeatherViewModel
 import java.math.BigDecimal
 import java.util.Date
 import kotlinx.coroutines.delay
@@ -58,9 +61,17 @@ class MainActivity : ComponentActivity() {
             )
         )[UbicacionEventoViewModel::class.java]
 
+        val weatherViewModel = ViewModelProvider(
+            this,
+            WeatherContainer.weatherViewModelFactory()
+        )[WeatherViewModel::class.java]
+
         setContent {
             PulzyTheme {
-                PulziApp(ubicacionViewModel = ubicacionViewModel)
+                PulziApp(
+                    ubicacionViewModel = ubicacionViewModel,
+                    weatherViewModel = weatherViewModel
+                )
             }
         }
     }
@@ -70,8 +81,12 @@ class MainActivity : ComponentActivity() {
 fun PulziApp(
     showSplash: Boolean = true,
     initialDestination: PulziDestination = PulziDestination.Login,
-    ubicacionViewModel: UbicacionEventoViewModel? = null
+    ubicacionViewModel: UbicacionEventoViewModel? = null,
+    weatherViewModel: WeatherViewModel? = null
 ) {
+    val weatherUiState by weatherViewModel?.uiState?.collectAsState()
+        ?: remember { mutableStateOf(WeatherUiState()) }
+    val weatherSnapshot = weatherUiState.snapshot
     var loading by rememberSaveable { mutableStateOf(showSplash) }
     var currentDestination by rememberSaveable { mutableStateOf(initialDestination) }
     var selectedTab by rememberSaveable { mutableStateOf("Inicio") }
@@ -252,6 +267,7 @@ fun PulziApp(
                             onCreateEventClick = {
                                 currentDestination = PulziDestination.CreateEvent
                             },
+                            weather = weatherSnapshot,
                             modifier = Modifier.padding(padding)
                         )
                         "Perfil" -> ProfileScreen(
@@ -279,6 +295,7 @@ fun PulziApp(
                             },
                             userName = usuario.nombre,
                             onNavigateToProfile = { selectedTab = "Perfil" },
+                            weather = weatherSnapshot,
                             modifier = Modifier.padding(padding)
                         )
                     }

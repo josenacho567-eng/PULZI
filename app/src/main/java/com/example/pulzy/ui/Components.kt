@@ -37,7 +37,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.pulzy.R
+import com.example.pulzy.domain.model.DayForecast
+import com.example.pulzy.domain.model.WeatherSnapshot
 import com.example.pulzy.model.Event
+import com.example.pulzy.ui.weather.WeatherPill
+import kotlin.math.roundToInt
 import com.example.pulzy.ui.evento.DetalleUbicacionEventoSection
 import com.example.pulzy.ui.mapa.AndroidNavegadorMapa
 import com.example.pulzy.ui.mapa.NavegadorMapa
@@ -450,7 +454,8 @@ fun EventCard(
     onToggleSave: () -> Unit,
     onDetailClick: () -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    forecast: DayForecast? = null
 ) {
     val (shortDay, dayNum) = remember(event.date) { parseEventDateParts(event.date) }
 
@@ -487,13 +492,21 @@ fun EventCard(
                             )
                     )
 
-                    PulziStatusPill(
-                        text = event.topic,
-                        tone = StatusTone.Purple,
+                    Row(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(12.dp)
-                    )
+                            .padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PulziStatusPill(
+                            text = event.topic,
+                            tone = StatusTone.Purple
+                        )
+                        if (event.esAlAireLibre && forecast != null) {
+                            WeatherPill(forecast = forecast)
+                        }
+                    }
 
                     Surface(
                         onClick = onToggleSave,
@@ -582,12 +595,20 @@ fun EventCard(
                             fontWeight = FontWeight.ExtraBold,
                             color = Ink
                         )
-                        Text(
-                            text = event.topic,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Green
-                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (event.esAlAireLibre && forecast != null) {
+                                WeatherPill(forecast = forecast)
+                            }
+                            Text(
+                                text = event.topic,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Green
+                            )
+                        }
                     }
                 }
 
@@ -619,13 +640,20 @@ fun EventDetailDialog(
     isSaved: Boolean,
     onToggleSave: () -> Unit,
     onDismiss: () -> Unit,
-    navegadorMapa: NavegadorMapa? = null
+    navegadorMapa: NavegadorMapa? = null,
+    weather: WeatherSnapshot? = null
 ) {
     val context = LocalContext.current
     val mapsNavigator = remember(context, navegadorMapa) {
         navegadorMapa ?: AndroidNavegadorMapa(context)
     }
     val orgInitials = remember(event.organizer) { extractInitials(event.organizer) }
+    val hourForecast = remember(event, weather) {
+        val fh = event.fechaHora
+        if (fh != null && weather != null) {
+            weather.hourForecastFor(fh)
+        } else null
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -799,6 +827,62 @@ fun EventDetailDialog(
                                 title = event.date,
                                 subtitle = "Agenda universitaria PULZI"
                             )
+
+                            if (hourForecast != null) {
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(1.dp, Line),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "Clima durante el evento",
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Ink
+                                            )
+                                            Text(
+                                                text = "${hourForecast.condition.emoji} ${hourForecast.temperature.roundToInt()}°C",
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Ink
+                                            )
+                                        }
+                                        Text(
+                                            text = "${hourForecast.condition.label}${hourForecast.rainProbability?.let { " · 🌧 $it% prob. lluvia" } ?: ""}",
+                                            fontSize = 12.sp,
+                                            color = Muted
+                                        )
+                                        if ((hourForecast.rainProbability ?: 0) >= 50) {
+                                            Surface(
+                                                color = RedSoft,
+                                                shape = RoundedCornerShape(8.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "⚠️ Alta probabilidad de lluvia durante el evento. Te recomendamos llevar abrigo o paraguas.",
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Red,
+                                                    modifier = Modifier.padding(8.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             DetalleUbicacionEventoSection(
                                 nombreLugar = event.location,
                                 ubicacion = event.ubicacion,

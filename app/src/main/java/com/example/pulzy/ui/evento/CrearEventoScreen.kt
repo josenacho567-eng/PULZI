@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -33,6 +35,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -107,6 +111,7 @@ fun CrearEventoRoute(
         onLugarDescriptivoChange = { onFormStateChange(formState.copy(lugarDescriptivo = it)) },
         onCupoChange = { onFormStateChange(formState.copy(cupo = it.filter(Char::isDigit))) },
         onPrecioChange = { onFormStateChange(formState.copy(precioPorPersona = it)) },
+        onEsAlAireLibreChange = { onFormStateChange(formState.copy(esAlAireLibre = it)) },
         onUsarUbicacionDistintaCambiado = ubicacionViewModel::onUsarUbicacionDistintaCambiado,
         onTextoBusquedaCambiado = ubicacionViewModel::onTextoCambiado,
         onSugerenciaElegida = ubicacionViewModel::onSugerenciaElegida,
@@ -151,6 +156,7 @@ fun CrearEventoScreen(
     onGuardarBorrador: () -> Unit,
     onPublicarEvento: () -> Unit,
     modifier: Modifier = Modifier,
+    onEsAlAireLibreChange: (Boolean) -> Unit = {},
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onVolver: (() -> Unit)? = null
 ) {
@@ -259,6 +265,44 @@ fun CrearEventoScreen(
                     keyboardType = KeyboardType.Decimal,
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            Surface(
+                color = Color.White,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Line),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Es un evento al aire libre",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Ink
+                        )
+                        Text(
+                            text = "Permite mostrar el pronóstico del clima a los asistentes",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Muted
+                        )
+                    }
+                    Switch(
+                        checked = formState.esAlAireLibre,
+                        onCheckedChange = onEsAlAireLibreChange,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = Violet,
+                            uncheckedThumbColor = Muted,
+                            uncheckedTrackColor = Line
+                        )
+                    )
+                }
             }
 
             TarjetaEstablecimientoResponsable(

@@ -15,7 +15,8 @@ data class CrearEventoFormState(
     val precioPorPersona: String = "",
     val establecimientoNombre: String = "Terraza 16",
     val establecimientoIniciales: String = "T16",
-    val establecimientoZona: String = "Sopocachi"
+    val establecimientoZona: String = "Sopocachi",
+    val esAlAireLibre: Boolean = false
 ) {
     val puedePublicar: Boolean
         get() = titulo.isNotBlank() &&

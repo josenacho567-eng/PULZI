@@ -21,6 +21,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.pulzy.domain.model.WeatherSnapshot
 import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Event
 import com.example.pulzy.ui.calendar.CalendarDialog
@@ -35,7 +36,8 @@ fun EventsScreen(
     initialFilter: String = "Todos",
     userInitials: String = "EP",
     onAvatarClick: (() -> Unit)? = null,
-    onCreateEventClick: (() -> Unit)? = null
+    onCreateEventClick: (() -> Unit)? = null,
+    weather: WeatherSnapshot? = null
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
@@ -355,12 +357,17 @@ fun EventsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     filteredEvents.forEachIndexed { index, event ->
                         val isSaved = savedEventIds.contains(event.id)
+                        val forecast = if (event.esAlAireLibre && event.fechaHora != null) {
+                            weather?.forecastFor(event.fechaHora.toLocalDate())
+                        } else null
+
                         EventCard(
                             event = event,
                             isSaved = isSaved,
                             onToggleSave = { onToggleSave(event.id) },
                             onDetailClick = { selectedEventId = event.id },
-                            compact = index > 0
+                            compact = index > 0,
+                            forecast = forecast
                         )
                     }
                 }
@@ -376,13 +383,15 @@ fun EventsScreen(
             event = event,
             isSaved = savedEventIds.contains(event.id),
             onToggleSave = { onToggleSave(event.id) },
-            onDismiss = { selectedEventId = null }
+            onDismiss = { selectedEventId = null },
+            weather = weather
         )
     }
 
     // Modal de Calendario de Feriados (sin eventos)
     if (showCalendarModal) {
         CalendarDialog(
+            weatherSnapshot = weather,
             onDismiss = { showCalendarModal = false }
         )
     }
