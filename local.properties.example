@@ -1,0 +1,9 @@
+# Plantilla de configuración local para Pulzy.
+#
+# Cómo usar:
+# 1. Abre el proyecto en Android Studio para que genere automáticamente tu archivo
+#    `local.properties` con el `sdk.dir` de tu equipo.
+# 2. Agrega la siguiente línea al final de `local.properties` reemplazando el valor
+#    con la API key compartida por el equipo (NO subas `local.properties` a Git).
+
+LATLNG_SERVER_KEY=PEGA_AQUI_TU_API_KEY_DE_LATLNG
