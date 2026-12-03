@@ -83,6 +83,28 @@ object PulziIcons {
         }
     }
 
+    val Users: ImageVector by lazy {
+        strokeIcon("PulziUsers") {
+            strokePath {
+                moveTo(13f, 7f)
+                arcTo(4f, 4f, 0f, true, true, 5f, 7f)
+                arcTo(4f, 4f, 0f, true, true, 13f, 7f)
+                close()
+                moveTo(2f, 21f)
+                verticalLineTo(19f)
+                arcTo(5f, 5f, 0f, false, true, 7f, 14f)
+                horizontalLineTo(11f)
+                arcTo(5f, 5f, 0f, false, true, 16f, 19f)
+                verticalLineTo(21f)
+                moveTo(17f, 4f)
+                arcTo(4f, 4f, 0f, false, true, 17f, 11f)
+                moveTo(19f, 15f)
+                arcTo(4f, 4f, 0f, false, true, 22f, 19f)
+                verticalLineTo(21f)
+            }
+        }
+    }
+
     val User: ImageVector by lazy {
         strokeIcon("PulziUser") {
             strokePath {

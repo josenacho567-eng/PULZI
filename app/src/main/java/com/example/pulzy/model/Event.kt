@@ -15,5 +15,12 @@ data class Event(
     val cardBgColor: Color = Color.White,
     val ubicacion: UbicacionEvento? = null,
     val fechaHora: LocalDateTime? = null,
-    val esAlAireLibre: Boolean = false
-)
+    val esAlAireLibre: Boolean = false,
+    val venueId: String? = null,
+    val creatorId: String = "",
+    val capacity: Int = 100,
+    val priceCents: Int = 0,
+    val registrationClosed: Boolean = false
+) {
+    val startsAt get() = fechaHora?.atZone(java.time.ZoneId.systemDefault())?.toInstant()
+}

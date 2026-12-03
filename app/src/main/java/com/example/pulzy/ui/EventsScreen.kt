@@ -37,6 +37,7 @@ fun EventsScreen(
     userInitials: String = "EP",
     onAvatarClick: (() -> Unit)? = null,
     onCreateEventClick: (() -> Unit)? = null,
+    onBusinessClick: (() -> Unit)? = null,
     weather: WeatherSnapshot? = null
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -107,6 +108,7 @@ fun EventsScreen(
                     }
 
                     // Botón para Crear nuevo evento
+                    if (onBusinessClick != null) TextButton(onClick = onBusinessClick) { Text("Business") }
                     if (onCreateEventClick != null) {
                         Surface(
                             onClick = onCreateEventClick,
