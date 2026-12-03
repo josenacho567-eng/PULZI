@@ -53,6 +53,31 @@ class AppViewModel(
         mutableState.value = AppUiState()
     }
 
+    fun updateProfile(nombre: String, universidad: String, fotoUri: String?, temas: Set<String>) {
+        val user = mutableState.value.usuario ?: return
+        changeProfile { auth.updateProfile(user.id, nombre, universidad, fotoUri, temas) }
+    }
+
+    fun requestVerification(correo: String) {
+        val user = mutableState.value.usuario ?: return
+        changeProfile { auth.requestVerification(user.id, correo) }
+    }
+
+    fun reviewVerification(approved: Boolean) {
+        val user = mutableState.value.usuario ?: return
+        changeProfile { auth.reviewVerification(user.id, approved) }
+    }
+
+    private fun changeProfile(action: () -> Usuario) {
+        try {
+            mutableState.value = mutableState.value.copy(usuario = action(), error = null)
+        } catch (e: ExpectedFailure) {
+            mutableState.value = mutableState.value.copy(error = e.message)
+        } catch (e: Exception) {
+            mutableState.value = mutableState.value.copy(error = "No se pudo actualizar el perfil.")
+        }
+    }
+
     fun updateUser(user: Usuario) { mutableState.value = mutableState.value.copy(usuario = user) }
     fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
 }

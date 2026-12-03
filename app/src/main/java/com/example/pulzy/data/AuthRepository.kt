@@ -1,6 +1,7 @@
 package com.example.pulzy.data
 
 import com.example.pulzy.model.Usuario
+import com.example.pulzy.model.VerificationStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.security.SecureRandom
@@ -8,7 +9,13 @@ import java.util.Locale
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
-interface AuthRepository {
+interface ProfileRepository {
+    fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): Usuario
+    fun requestVerification(userId: String, correoUniversitario: String): Usuario
+    fun reviewVerification(userId: String, approved: Boolean): Usuario
+}
+
+interface AuthRepository : ProfileRepository {
     suspend fun register(correo: String, password: String, nombre: String, universidad: String, temas: Set<String>): Usuario
     suspend fun login(correo: String, password: String): Usuario
     fun logout()
@@ -18,7 +25,7 @@ interface AuthRepository {
 class ExpectedFailure(message: String) : IllegalArgumentException(message)
 
 class InMemoryAuthRepository : AuthRepository {
-    private data class Account(val user: Usuario, val salt: ByteArray, val hash: ByteArray)
+    private class Account(val user: Usuario, val salt: ByteArray, val hash: ByteArray)
     private val accounts = mutableMapOf<String, Account>()
     override var currentUser: Usuario? = null
         private set
@@ -61,6 +68,38 @@ class InMemoryAuthRepository : AuthRepository {
     }
 
     override fun logout() { currentUser = null }
+
+    private fun replaceCurrent(transform: (Usuario) -> Usuario): Usuario = synchronized(accounts) {
+        val current = currentUser ?: throw ExpectedFailure("Inicia sesión para editar tu perfil.")
+        val account = accounts[current.correo] ?: throw ExpectedFailure("No se encontró la cuenta.")
+        val updated = transform(account.user)
+        accounts[current.correo] = Account(updated, account.salt, account.hash)
+        currentUser = updated
+        updated
+    }
+
+    override fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): Usuario =
+        replaceCurrent { user ->
+            if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
+            if (nombre.isBlank()) throw ExpectedFailure("El nombre no puede estar vacío.")
+            user.copy(nombre = nombre.trim(), universidad = universidad.trim(), fotoUri = fotoUri, temas = temas)
+        }
+
+    override fun requestVerification(userId: String, correoUniversitario: String): Usuario =
+        replaceCurrent { user ->
+            if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
+            val email = correoUniversitario.trim().lowercase(Locale.ROOT)
+            if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo universitario válido.")
+            if (user.verificacion == VerificationStatus.PENDING) throw ExpectedFailure("Ya tienes una solicitud pendiente.")
+            user.copy(correoUniversitario = email, verificacion = VerificationStatus.PENDING)
+        }
+
+    override fun reviewVerification(userId: String, approved: Boolean): Usuario =
+        replaceCurrent { user ->
+            if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
+            if (user.verificacion != VerificationStatus.PENDING) throw ExpectedFailure("No hay una solicitud pendiente.")
+            user.copy(verificacion = if (approved) VerificationStatus.APPROVED else VerificationStatus.REJECTED)
+        }
 
     private suspend fun derive(password: String, salt: ByteArray): ByteArray = withContext(Dispatchers.Default) {
         val spec = PBEKeySpec(password.toCharArray(), salt, 100_000, 256)

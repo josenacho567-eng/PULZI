@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Usuario
+import com.example.pulzy.model.VerificationStatus
 import com.example.pulzy.ui.theme.*
 
 @Composable
@@ -29,12 +30,19 @@ fun ProfileScreen(
     usuario: Usuario,
     onUpdateLikedTopics: (Set<String>) -> Unit,
     onPhotoSelected: (String) -> Unit,
+    onUpdateProfile: (String, String) -> Unit,
+    onRequestVerification: (String) -> Unit,
+    onReviewVerification: (Boolean) -> Unit,
+    error: String? = null,
     onNavigateToSavedEvents: () -> Unit,
     onLogout: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val userLikedTopics = usuario.temas
     val savedEventIds = usuario.eventosGuardados
+    var nombre by remember(usuario.id) { mutableStateOf(usuario.nombre) }
+    var universidad by remember(usuario.id) { mutableStateOf(usuario.universidad) }
+    var correoUniversitario by remember(usuario.id) { mutableStateOf(usuario.correoUniversitario.orEmpty()) }
     val context = LocalContext.current
     val photo = remember(usuario.fotoUri) {
         usuario.fotoUri?.let { uri ->
@@ -96,6 +104,40 @@ fun ProfileScreen(
                 TextButton(onClick = { photoPicker.launch("image/*") }) {
                     Text("Cambiar foto", color = Yellow, fontWeight = FontWeight.Bold)
                 }
+            }
+        }
+
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Editar perfil", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                PulziField(nombre, { nombre = it }, "Nombre")
+                PulziField(universidad, { universidad = it }, "Universidad")
+                PulziButton("Guardar cambios", { onUpdateProfile(nombre, universidad) })
+                HorizontalDivider()
+                Text("Verificación universitaria (demostración)", fontWeight = FontWeight.Bold, color = Ink)
+                Text(
+                    when (usuario.verificacion) {
+                        VerificationStatus.NONE -> "Sin solicitud"
+                        VerificationStatus.PENDING -> "Solicitud pendiente"
+                        VerificationStatus.APPROVED -> "Aprobada en esta demostración; el correo no fue comprobado"
+                        VerificationStatus.REJECTED -> "Rechazada en esta demostración"
+                    },
+                    color = Ink
+                )
+                PulziField(correoUniversitario, { correoUniversitario = it }, "Correo universitario")
+                PulziButton("Solicitar verificación", { onRequestVerification(correoUniversitario) })
+                if (usuario.verificacion == VerificationStatus.PENDING) {
+                    Text("Acción de demostración: decide la solicitud localmente.", color = Ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onReviewVerification(true) }) { Text("Aprobar demo") }
+                        TextButton(onClick = { onReviewVerification(false) }) { Text("Rechazar demo") }
+                    }
+                }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }
         }
 
@@ -233,6 +275,9 @@ private fun ProfileScreenPreview() {
             usuario = Usuario(temas = setOf("Música", "Cultura", "Comunidad"), eventosGuardados = setOf("evt_1")),
             onUpdateLikedTopics = {},
             onPhotoSelected = {},
+            onUpdateProfile = { _, _ -> },
+            onRequestVerification = {},
+            onReviewVerification = {},
             onNavigateToSavedEvents = {},
             onLogout = {}
         )

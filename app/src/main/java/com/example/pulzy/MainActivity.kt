@@ -121,8 +121,14 @@ fun PulziApp(
                     }
                     "Perfil" -> ProfileScreen(
                         usuario = usuario,
-                        onUpdateLikedTopics = { appViewModel.updateUser(usuario.copy(temas = it)) },
-                        onPhotoSelected = { appViewModel.updateUser(usuario.copy(fotoUri = it)) },
+                        onUpdateLikedTopics = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, usuario.fotoUri, it) },
+                        onPhotoSelected = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, it, usuario.temas) },
+                        onUpdateProfile = { nombre, universidad ->
+                            appViewModel.updateProfile(nombre, universidad, usuario.fotoUri, usuario.temas)
+                        },
+                        onRequestVerification = appViewModel::requestVerification,
+                        onReviewVerification = appViewModel::reviewVerification,
+                        error = state.error,
                         onNavigateToSavedEvents = {
                             eventsInitialFilter = "★ Guardados"
                             selectedTab = "Eventos"
