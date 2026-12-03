@@ -9,6 +9,8 @@ import com.example.pulzy.data.EventRepository
 import com.example.pulzy.data.InMemoryEventRepository
 import com.example.pulzy.data.BookingRepository
 import com.example.pulzy.data.InMemoryBookingRepository
+import com.example.pulzy.data.PaymentRepository
+import com.example.pulzy.data.InMemoryPaymentRepository
 import com.example.pulzy.model.Event
 import com.example.pulzy.model.VenueRole
 import java.text.SimpleDateFormat
@@ -25,10 +27,12 @@ data class AppUiState(val usuario: Usuario? = null, val busy: Boolean = false, v
 class AppViewModel(
     private val auth: AuthRepository = InMemoryAuthRepository(),
     private val events: EventRepository = InMemoryEventRepository(),
-    private val bookings: BookingRepository = InMemoryBookingRepository(events)
+    private val bookings: BookingRepository = InMemoryBookingRepository(events),
+    private val payments: PaymentRepository = InMemoryPaymentRepository(bookings)
 ) : ViewModel() {
     val eventStore = events.state
     val bookingStore = bookings.state
+    val paymentStore = payments.state
     private val mutableState = MutableStateFlow(AppUiState(usuario = auth.currentUser))
     val state = mutableState.asStateFlow()
 
@@ -154,6 +158,24 @@ class AppViewModel(
     fun cancelReservation(reservationId: String) {
         val userId = mutableState.value.usuario?.id ?: return
         changeEvent { bookings.cancel(userId, reservationId) }
+    }
+
+    fun registerPayment(reservationId: String, reference: String, amountText: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent {
+            val amount = amountText.toIntOrNull() ?: throw ExpectedFailure("Introduce un importe entero en centavos.")
+            payments.register(userId, reservationId, reference, amount)
+        }
+    }
+
+    fun confirmPayment(paymentId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { payments.confirm(userId, paymentId) }
+    }
+
+    fun rejectPayment(paymentId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { payments.reject(userId, paymentId) }
     }
 
     private fun changeEvent(action: () -> Any) {

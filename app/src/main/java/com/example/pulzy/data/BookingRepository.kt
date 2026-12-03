@@ -21,6 +21,7 @@ interface BookingRepository {
     fun respond(userId: String, planId: String, attending: Boolean): Plan
     fun reserve(actorId: String, planId: String): Reservation
     fun cancel(actorId: String, reservationId: String): Reservation
+    fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation
 }
 
 class InMemoryBookingRepository(
@@ -97,7 +98,26 @@ class InMemoryBookingRepository(
         val plan = findPlan(reservation.planId)
         if (plan.creatorId != actorId) throw ExpectedFailure("Solo quien creó el plan puede cancelar la reserva.")
         if (reservation.status == ReservationStatus.CANCELED) throw ExpectedFailure("La reserva ya está cancelada.")
+        if (!reservation.expiresAt.after(now())) throw ExpectedFailure("El evento ya comenzó; no se puede cancelar la reserva.")
         val updated = reservation.copy(status = ReservationStatus.CANCELED)
+        mutable.value = mutable.value.copy(reservations = mutable.value.reservations.map {
+            if (it.id == reservationId) updated else it
+        })
+        return updated
+    }
+
+    override fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation {
+        val reservation = mutable.value.reservations.firstOrNull { it.id == reservationId }
+            ?: throw ExpectedFailure("No se encontró la reserva.")
+        if (reservation.status != ReservationStatus.PENDING || !reservation.expiresAt.after(now())) {
+            throw ExpectedFailure("La reserva está vencida o no admite pagos.")
+        }
+        if (amountCents <= 0 || amountCents > reservation.totalCents - reservation.paidCents) {
+            throw ExpectedFailure("El pago supera el importe pendiente.")
+        }
+        val paid = reservation.paidCents + amountCents
+        val updated = reservation.copy(paidCents = paid,
+            status = if (paid == reservation.totalCents) ReservationStatus.CONFIRMED else ReservationStatus.PENDING)
         mutable.value = mutable.value.copy(reservations = mutable.value.reservations.map {
             if (it.id == reservationId) updated else it
         })

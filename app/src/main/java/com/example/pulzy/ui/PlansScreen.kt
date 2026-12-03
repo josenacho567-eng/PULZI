@@ -13,6 +13,9 @@ import com.example.pulzy.model.Event
 import com.example.pulzy.model.Plan
 import com.example.pulzy.model.Reservation
 import com.example.pulzy.model.ReservationStatus
+import com.example.pulzy.model.Payment
+import com.example.pulzy.model.PaymentReceipt
+import com.example.pulzy.model.PaymentStatus
 import com.example.pulzy.ui.theme.*
 
 @Composable
@@ -21,6 +24,11 @@ fun PlansScreen(
     events: List<Event>,
     plans: List<Plan>,
     reservations: List<Reservation>,
+    payments: List<Payment>,
+    receipts: List<PaymentReceipt>,
+    onRegisterPayment: (String, String, String) -> Unit,
+    onConfirmPayment: (String) -> Unit,
+    onRejectPayment: (String) -> Unit,
     onCreatePlan: (String, String) -> Unit,
     onAddParticipant: (String, String) -> Unit,
     onRespond: (String, Boolean) -> Unit,
@@ -32,6 +40,8 @@ fun PlansScreen(
     var title by remember { mutableStateOf("") }
     var selectedEventId by remember { mutableStateOf(events.firstOrNull()?.id) }
     var participantId by remember { mutableStateOf("") }
+    var paymentReference by remember { mutableStateOf("") }
+    var paymentAmount by remember { mutableStateOf("") }
     Page(modifier) {
         Heading("Tus planes", "Organiza una salida, confirma asistencia y reserva cupos.")
         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp)) {
@@ -76,6 +86,31 @@ fun PlansScreen(
                             Text("Reserva: ${if (reservation.status == ReservationStatus.CONFIRMED) "Confirmada" else "Pendiente de pago"}",
                                 color = Ink)
                             Text("Cupos: ${reservation.participantIds.size} · Total: Bs ${reservation.totalCents / 100.0}", color = Ink)
+                            Text("Pagado: Bs ${reservation.paidCents / 100.0} · Pendiente: Bs ${(reservation.totalCents - reservation.paidCents) / 100.0}", color = Ink)
+                            if (reservation.status == ReservationStatus.PENDING) {
+                                PulziField(paymentReference, { paymentReference = it }, "Referencia de pago")
+                                PulziField(paymentAmount, { paymentAmount = it }, "Importe en centavos")
+                                PulziButton("Registrar pago simulado", {
+                                    onRegisterPayment(reservation.id, paymentReference, paymentAmount)
+                                })
+                            }
+                            payments.filter { it.reservationId == reservation.id }.forEach { payment ->
+                                Text("Pago ${payment.reference}: ${when (payment.status) {
+                                    PaymentStatus.REGISTERED -> "Registrado"
+                                    PaymentStatus.CONFIRMED -> "Confirmado"
+                                    PaymentStatus.REJECTED -> "Rechazado"
+                                }}", color = Ink)
+                                if (payment.status == PaymentStatus.REGISTERED) {
+                                    Row {
+                                        TextButton(onClick = { onConfirmPayment(payment.id) }) { Text("Confirmar") }
+                                        TextButton(onClick = { onRejectPayment(payment.id) }) { Text("Rechazar") }
+                                    }
+                                }
+                            }
+                            receipts.filter { it.reservationId == reservation.id }.forEach { receipt ->
+                                Text("Comprobante ${receipt.id.take(8)} · Ref. ${receipt.reference} · Bs ${receipt.amountCents / 100.0}",
+                                    color = Violet)
+                            }
                             TextButton(onClick = { onCancel(reservation.id) }) { Text("Cancelar reserva") }
                         }
                     }

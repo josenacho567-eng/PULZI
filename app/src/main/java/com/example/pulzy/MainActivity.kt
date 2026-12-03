@@ -39,6 +39,7 @@ fun PulziApp(
     val state by appViewModel.state.collectAsState()
     val eventStore by appViewModel.eventStore.collectAsState()
     val bookingStore by appViewModel.bookingStore.collectAsState()
+    val paymentStore by appViewModel.paymentStore.collectAsState()
     val usuario = state.usuario ?: Usuario()
     val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
@@ -131,6 +132,11 @@ fun PulziApp(
                         events = eventStore.events,
                         plans = bookingStore.plans,
                         reservations = bookingStore.reservations,
+                        payments = paymentStore.payments,
+                        receipts = paymentStore.receipts,
+                        onRegisterPayment = appViewModel::registerPayment,
+                        onConfirmPayment = appViewModel::confirmPayment,
+                        onRejectPayment = appViewModel::rejectPayment,
                         onCreatePlan = appViewModel::createPlan,
                         onAddParticipant = appViewModel::addParticipant,
                         onRespond = appViewModel::respondToPlan,
