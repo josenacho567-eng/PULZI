@@ -20,7 +20,11 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pulzy.model.Event
+import java.text.SimpleDateFormat
+import java.util.Locale
 import com.example.pulzy.ui.theme.*
+
+private fun displayDate(event: Event): String = SimpleDateFormat("EEEE d 'de' MMMM · HH:mm", Locale("es", "BO")).format(event.date)
 
 enum class PulziButtonVariant {
     Primary,
@@ -242,7 +246,7 @@ fun EventCard(
                     color = Violet
                 )
                 Text(
-                    text = "📅 ${event.date}",
+                    text = "📅 ${displayDate(event)}",
                     fontSize = 13.sp,
                     color = Ink.copy(alpha = 0.85f),
                     fontWeight = FontWeight.Medium
@@ -340,12 +344,12 @@ fun EventDetailDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Organiza: ${event.organizer}", color = Violet, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                Text("📅 ${event.date}", fontSize = 14.sp, color = Ink)
+                Text("📅 ${displayDate(event)}", fontSize = 14.sp, color = Ink)
                 Text("📍 ${event.location}", fontSize = 14.sp, color = Ink)
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Ink.copy(alpha = 0.1f))
                 Text(event.description, fontSize = 14.sp, color = Ink.copy(alpha = 0.85f), lineHeight = 20.sp)
                 Text(
-                    "✦ Plan universitario de demostración. Entrada libre para estudiantes.",
+                    if (event.registrationClosed) "Inscripciones cerradas" else if (event.isFree) "Entrada libre" else "Precio: Bs ${event.priceCents / 100.0}",
                     fontSize = 12.sp,
                     color = Ink.copy(alpha = 0.6f),
                     fontWeight = FontWeight.Medium

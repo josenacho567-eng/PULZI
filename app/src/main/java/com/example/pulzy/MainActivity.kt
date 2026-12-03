@@ -36,10 +36,10 @@ fun PulziApp(
     var loading by rememberSaveable { mutableStateOf(showSplash) }
     var currentDestination by rememberSaveable { mutableStateOf(initialDestination) }
     var selectedTab by rememberSaveable { mutableStateOf("Inicio") }
-    var eventsInitialFilter by rememberSaveable { mutableStateOf("Todos") }
     val state by appViewModel.state.collectAsState()
+    val eventStore by appViewModel.eventStore.collectAsState()
     val usuario = state.usuario ?: Usuario()
-    val savedEventIds = usuario.eventosGuardados
+    val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
     LaunchedEffect(Unit) {
         if (loading) {
@@ -62,10 +62,7 @@ fun PulziApp(
         selectedTab = "Inicio"
     }
 
-    val onToggleSave: (String) -> Unit = { id ->
-        val updated = if (savedEventIds.contains(id)) savedEventIds - id else savedEventIds + id
-        appViewModel.updateUser(usuario.copy(eventosGuardados = updated))
-    }
+    val onToggleSave: (String) -> Unit = appViewModel::saveEvent
 
     if (loading) {
         SplashScreen()
@@ -96,7 +93,7 @@ fun PulziApp(
                             NavigationBarItem(
                                 selected = selectedTab == title,
                                 onClick = {
-                                    if (title == "Eventos" && selectedTab != "Eventos") eventsInitialFilter = "Todos"
+                                    if (title == "Eventos" && selectedTab != "Eventos") appViewModel.setEventFilter("Todos")
                                     selectedTab = title
                                 },
                                 icon = {
@@ -111,16 +108,25 @@ fun PulziApp(
                 }
             ) { padding ->
                 when (selectedTab) {
-                    "Eventos" -> key(eventsInitialFilter) {
-                        EventsScreen(
-                            savedEventIds = savedEventIds,
-                            onToggleSave = onToggleSave,
-                            initialFilter = eventsInitialFilter,
-                            modifier = Modifier.padding(padding)
-                        )
-                    }
+                    "Eventos" -> EventsScreen(
+                        events = appViewModel.searchEvents(state.eventQuery, state.eventFilter, usuario.id),
+                        establishments = eventStore.establishments,
+                        savedEventIds = savedEventIds,
+                        searchQuery = state.eventQuery,
+                        selectedFilter = state.eventFilter,
+                        onSearchChange = appViewModel::setEventQuery,
+                        onFilterChange = appViewModel::setEventFilter,
+                        onToggleSave = onToggleSave,
+                        canManage = { appViewModel.canManage(it, usuario.id) },
+                        onCloseRegistration = appViewModel::closeEvent,
+                        onCreateEstablishment = appViewModel::createEstablishment,
+                        onSetAccess = appViewModel::setVenueAccess,
+                        onCreateEvent = appViewModel::createEvent,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
                     "Perfil" -> ProfileScreen(
-                        usuario = usuario,
+                        usuario = usuario.copy(eventosGuardados = savedEventIds),
                         onUpdateLikedTopics = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, usuario.fotoUri, it) },
                         onPhotoSelected = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, it, usuario.temas) },
                         onUpdateProfile = { nombre, universidad ->
@@ -130,7 +136,7 @@ fun PulziApp(
                         onReviewVerification = appViewModel::reviewVerification,
                         error = state.error,
                         onNavigateToSavedEvents = {
-                            eventsInitialFilter = "★ Guardados"
+                            appViewModel.setEventFilter("★ Guardados")
                             selectedTab = "Eventos"
                         },
                         onLogout = {
@@ -141,10 +147,11 @@ fun PulziApp(
                     )
                     else -> HomeScreen(
                         userLikedTopics = usuario.temas,
+                        recommendedEvents = appViewModel.recommendedEvents(usuario.temas),
                         savedEventIds = savedEventIds,
                         onToggleSave = onToggleSave,
                         onNavigateToEvents = { topicFilter ->
-                            eventsInitialFilter = topicFilter ?: "Todos"
+                            appViewModel.setEventFilter(topicFilter ?: "Todos")
                             selectedTab = "Eventos"
                         },
                         modifier = Modifier.padding(padding)

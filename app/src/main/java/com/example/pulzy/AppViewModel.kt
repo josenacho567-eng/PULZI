@@ -5,16 +5,26 @@ import androidx.lifecycle.viewModelScope
 import com.example.pulzy.data.AuthRepository
 import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.InMemoryAuthRepository
+import com.example.pulzy.data.EventRepository
+import com.example.pulzy.data.InMemoryEventRepository
+import com.example.pulzy.model.Event
+import com.example.pulzy.model.VenueRole
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.pulzy.model.Usuario
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-data class AppUiState(val usuario: Usuario? = null, val busy: Boolean = false, val error: String? = null)
+data class AppUiState(val usuario: Usuario? = null, val busy: Boolean = false, val error: String? = null,
+    val eventQuery: String = "", val eventFilter: String = "Todos")
 
 class AppViewModel(
-    private val auth: AuthRepository = InMemoryAuthRepository()
+    private val auth: AuthRepository = InMemoryAuthRepository(),
+    private val events: EventRepository = InMemoryEventRepository()
 ) : ViewModel() {
+    val eventStore = events.state
     private val mutableState = MutableStateFlow(AppUiState(usuario = auth.currentUser))
     val state = mutableState.asStateFlow()
 
@@ -75,6 +85,56 @@ class AppViewModel(
             mutableState.value = mutableState.value.copy(error = e.message)
         } catch (e: Exception) {
             mutableState.value = mutableState.value.copy(error = "No se pudo actualizar el perfil.")
+        }
+    }
+
+    fun setEventQuery(query: String) { mutableState.value = mutableState.value.copy(eventQuery = query) }
+    fun setEventFilter(filter: String) { mutableState.value = mutableState.value.copy(eventFilter = filter) }
+    fun searchEvents(query: String, filter: String, userId: String): List<Event> = events.search(query, filter, userId)
+    fun recommendedEvents(topics: Set<String>): List<Event> = events.recommended(topics)
+    fun canManage(event: Event, userId: String): Boolean = events.canManage(userId, event)
+
+    fun saveEvent(eventId: String) {
+        val user = mutableState.value.usuario ?: return
+        changeEvent { events.save(user.id, eventId) }
+    }
+
+    fun createEstablishment(name: String, location: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { events.createEstablishment(userId, name, location) }
+    }
+
+    fun setVenueAccess(establishmentId: String, userId: String, role: VenueRole, active: Boolean) {
+        val actorId = mutableState.value.usuario?.id ?: return
+        changeEvent { events.setAccess(actorId, establishmentId, userId, role, active) }
+    }
+
+    fun createEvent(title: String, topic: String, dateText: String, location: String,
+                    description: String, establishmentId: String?, capacityText: String, priceText: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent {
+            val format = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT).apply { isLenient = false }
+            val date = try { format.parse(dateText.trim()) } catch (_: Exception) { null }
+                ?: throw ExpectedFailure("Usa fecha y hora con formato AAAA-MM-DD HH:MM.")
+            val capacity = capacityText.toIntOrNull() ?: throw ExpectedFailure("Introduce un cupo entero válido.")
+            val price = priceText.toIntOrNull() ?: throw ExpectedFailure("Introduce un precio entero en centavos.")
+            events.createEvent(userId, title, topic, date, location, description, establishmentId, capacity, price)
+        }
+    }
+
+    fun closeEvent(eventId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { events.closeRegistration(userId, eventId) }
+    }
+
+    private fun changeEvent(action: () -> Any) {
+        try {
+            action()
+            mutableState.value = mutableState.value.copy(error = null)
+        } catch (e: ExpectedFailure) {
+            mutableState.value = mutableState.value.copy(error = e.message)
+        } catch (e: Exception) {
+            mutableState.value = mutableState.value.copy(error = "No se pudo completar la operación.")
         }
     }
 

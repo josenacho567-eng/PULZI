@@ -19,17 +19,13 @@ import com.example.pulzy.ui.theme.*
 @Composable
 fun HomeScreen(
     userLikedTopics: Set<String>,
+    recommendedEvents: List<Event>,
     savedEventIds: Set<String>,
     onToggleSave: (String) -> Unit,
     onNavigateToEvents: (topicFilter: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedEventForDetail by rememberSaveable { mutableStateOf<Event?>(null) }
-
-    // Filtrar estrictamente solo los eventos de los temas que le gustan al usuario
-    val recommendedEvents = remember(userLikedTopics) {
-        DemoEvents.list.filter { event -> userLikedTopics.contains(event.topic) }
-    }
 
     Page(modifier = modifier) {
         // Marca e Identidad PULZI
@@ -229,6 +225,7 @@ private fun HomeScreenPreview() {
     PulzyTheme {
         HomeScreen(
             userLikedTopics = setOf("Música", "Cultura", "Comunidad"),
+            recommendedEvents = DemoEvents.list.take(3),
             savedEventIds = setOf("evt_1"),
             onToggleSave = {},
             onNavigateToEvents = {}
