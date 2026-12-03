@@ -62,4 +62,8 @@ object RetrofitClient {
     val api: LatLngApiService by lazy {
         retrofit.create(LatLngApiService::class.java)
     }
+
+    val holidayApiService: HolidayApiService by lazy {
+        retrofit.create(HolidayApiService::class.java)
+    }
 }

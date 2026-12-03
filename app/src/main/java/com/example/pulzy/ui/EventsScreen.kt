@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Event
+import com.example.pulzy.ui.calendar.CalendarDialog
 import com.example.pulzy.ui.theme.*
 
 @Composable
@@ -39,6 +40,8 @@ fun EventsScreen(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var selectedFilter by rememberSaveable(initialFilter) { mutableStateOf(initialFilter) }
     var selectedEventId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCalendarModal by rememberSaveable { mutableStateOf(false) }
+
     val selectedEventForDetail = remember(selectedEventId, events) {
         events.firstOrNull { it.id == selectedEventId }
     }
@@ -79,10 +82,14 @@ fun EventsScreen(
             title = "Eventos",
             userInitials = userInitials,
             onAvatarClick = onAvatarClick,
-            action = onCreateEventClick?.let { onCreate ->
-                {
+            action = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Botón para abrir el Calendario Mensual (Feriados y Fin de semana)
                     Surface(
-                        onClick = onCreate,
+                        onClick = { showCalendarModal = true },
                         color = SurfaceSubtle,
                         contentColor = Ink,
                         shape = CircleShape,
@@ -90,10 +97,29 @@ fun EventsScreen(
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
-                                imageVector = PulziIcons.Plus,
-                                contentDescription = "Crear evento",
+                                imageVector = PulziIcons.Calendar,
+                                contentDescription = "Ver calendario de feriados",
                                 modifier = Modifier.size(18.dp)
                             )
+                        }
+                    }
+
+                    // Botón para Crear nuevo evento
+                    if (onCreateEventClick != null) {
+                        Surface(
+                            onClick = onCreateEventClick,
+                            color = SurfaceSubtle,
+                            contentColor = Ink,
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = PulziIcons.Plus,
+                                    contentDescription = "Crear un nuevo evento",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -351,6 +377,13 @@ fun EventsScreen(
             isSaved = savedEventIds.contains(event.id),
             onToggleSave = { onToggleSave(event.id) },
             onDismiss = { selectedEventId = null }
+        )
+    }
+
+    // Modal de Calendario de Feriados (sin eventos)
+    if (showCalendarModal) {
+        CalendarDialog(
+            onDismiss = { showCalendarModal = false }
         )
     }
 }
