@@ -101,6 +101,7 @@ fun ProfileScreen(
                         )
                     }
                 }
+                Text("ID para invitaciones: ${usuario.id}", color = Color.White, fontSize = 12.sp)
                 TextButton(onClick = { photoPicker.launch("image/*") }) {
                     Text("Cambiar foto", color = Yellow, fontWeight = FontWeight.Bold)
                 }

@@ -7,6 +7,8 @@ import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.InMemoryAuthRepository
 import com.example.pulzy.data.EventRepository
 import com.example.pulzy.data.InMemoryEventRepository
+import com.example.pulzy.data.BookingRepository
+import com.example.pulzy.data.InMemoryBookingRepository
 import com.example.pulzy.model.Event
 import com.example.pulzy.model.VenueRole
 import java.text.SimpleDateFormat
@@ -22,9 +24,11 @@ data class AppUiState(val usuario: Usuario? = null, val busy: Boolean = false, v
 
 class AppViewModel(
     private val auth: AuthRepository = InMemoryAuthRepository(),
-    private val events: EventRepository = InMemoryEventRepository()
+    private val events: EventRepository = InMemoryEventRepository(),
+    private val bookings: BookingRepository = InMemoryBookingRepository(events)
 ) : ViewModel() {
     val eventStore = events.state
+    val bookingStore = bookings.state
     private val mutableState = MutableStateFlow(AppUiState(usuario = auth.currentUser))
     val state = mutableState.asStateFlow()
 
@@ -125,6 +129,31 @@ class AppViewModel(
     fun closeEvent(eventId: String) {
         val userId = mutableState.value.usuario?.id ?: return
         changeEvent { events.closeRegistration(userId, eventId) }
+    }
+
+    fun createPlan(eventId: String, title: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { bookings.createPlan(userId, eventId, title) }
+    }
+
+    fun addParticipant(planId: String, userId: String) {
+        val actorId = mutableState.value.usuario?.id ?: return
+        changeEvent { bookings.addParticipant(actorId, planId, userId) }
+    }
+
+    fun respondToPlan(planId: String, attending: Boolean) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { bookings.respond(userId, planId, attending) }
+    }
+
+    fun reserve(planId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { bookings.reserve(userId, planId) }
+    }
+
+    fun cancelReservation(reservationId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { bookings.cancel(userId, reservationId) }
     }
 
     private fun changeEvent(action: () -> Any) {

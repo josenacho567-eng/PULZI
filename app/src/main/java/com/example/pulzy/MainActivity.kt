@@ -38,6 +38,7 @@ fun PulziApp(
     var selectedTab by rememberSaveable { mutableStateOf("Inicio") }
     val state by appViewModel.state.collectAsState()
     val eventStore by appViewModel.eventStore.collectAsState()
+    val bookingStore by appViewModel.bookingStore.collectAsState()
     val usuario = state.usuario ?: Usuario()
     val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
@@ -89,7 +90,7 @@ fun PulziApp(
             PulziDestination.Main -> Scaffold(
                 bottomBar = {
                     NavigationBar {
-                        listOf("Inicio" to "⌂", "Eventos" to "☆", "Perfil" to "☺").forEach { (title, symbol) ->
+                        listOf("Inicio" to "⌂", "Eventos" to "☆", "Planes" to "♧", "Perfil" to "☺").forEach { (title, symbol) ->
                             NavigationBarItem(
                                 selected = selectedTab == title,
                                 onClick = {
@@ -122,6 +123,19 @@ fun PulziApp(
                         onCreateEstablishment = appViewModel::createEstablishment,
                         onSetAccess = appViewModel::setVenueAccess,
                         onCreateEvent = appViewModel::createEvent,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
+                    "Planes" -> PlansScreen(
+                        userId = usuario.id,
+                        events = eventStore.events,
+                        plans = bookingStore.plans,
+                        reservations = bookingStore.reservations,
+                        onCreatePlan = appViewModel::createPlan,
+                        onAddParticipant = appViewModel::addParticipant,
+                        onRespond = appViewModel::respondToPlan,
+                        onReserve = appViewModel::reserve,
+                        onCancel = appViewModel::cancelReservation,
                         error = state.error,
                         modifier = Modifier.padding(padding)
                     )
