@@ -20,6 +20,7 @@ interface AuthRepository : ProfileRepository {
     suspend fun login(correo: String, password: String): Usuario
     fun logout()
     val currentUser: Usuario?
+    fun findUserById(id: String): Usuario?
 }
 
 class ExpectedFailure(message: String) : IllegalArgumentException(message)
@@ -68,6 +69,10 @@ class InMemoryAuthRepository : AuthRepository {
     }
 
     override fun logout() { currentUser = null }
+
+    override fun findUserById(id: String): Usuario? = synchronized(accounts) {
+        accounts.values.firstOrNull { it.user.id == id }?.user
+    }
 
     private fun replaceCurrent(transform: (Usuario) -> Usuario): Usuario = synchronized(accounts) {
         val current = currentUser ?: throw ExpectedFailure("Inicia sesión para editar tu perfil.")

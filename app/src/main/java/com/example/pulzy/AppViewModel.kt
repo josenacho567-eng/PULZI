@@ -11,6 +11,12 @@ import com.example.pulzy.data.BookingRepository
 import com.example.pulzy.data.InMemoryBookingRepository
 import com.example.pulzy.data.PaymentRepository
 import com.example.pulzy.data.InMemoryPaymentRepository
+import com.example.pulzy.data.SocialRepository
+import com.example.pulzy.data.InMemorySocialRepository
+import com.example.pulzy.model.SocialGroup
+import com.example.pulzy.model.Connection
+import com.example.pulzy.model.ChatMessage
+import com.example.pulzy.model.GroupInvite
 import com.example.pulzy.model.Event
 import com.example.pulzy.model.VenueRole
 import java.text.SimpleDateFormat
@@ -28,11 +34,13 @@ class AppViewModel(
     private val auth: AuthRepository = InMemoryAuthRepository(),
     private val events: EventRepository = InMemoryEventRepository(),
     private val bookings: BookingRepository = InMemoryBookingRepository(events),
-    private val payments: PaymentRepository = InMemoryPaymentRepository(bookings)
+    private val payments: PaymentRepository = InMemoryPaymentRepository(bookings),
+    private val social: SocialRepository = InMemorySocialRepository({ auth.findUserById(it) != null })
 ) : ViewModel() {
     val eventStore = events.state
     val bookingStore = bookings.state
     val paymentStore = payments.state
+    val socialStore = social.state
     private val mutableState = MutableStateFlow(AppUiState(usuario = auth.currentUser))
     val state = mutableState.asStateFlow()
 
@@ -176,6 +184,48 @@ class AppViewModel(
     fun rejectPayment(paymentId: String) {
         val userId = mutableState.value.usuario?.id ?: return
         changeEvent { payments.reject(userId, paymentId) }
+    }
+
+    fun myGroups(userId: String): List<SocialGroup> = social.myGroups(userId)
+    fun myInvitations(userId: String): List<GroupInvite> = social.myInvitations(userId)
+    fun myConnections(userId: String): List<Connection> = social.myConnections(userId)
+    fun conversation(userId: String, connectionId: String): List<ChatMessage> = social.conversation(userId, connectionId)
+
+    fun createGroup(name: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.createGroup(userId, name) }
+    }
+    fun inviteToGroup(groupId: String, recipientId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.invite(userId, groupId, recipientId) }
+    }
+    fun respondToInvite(inviteId: String, accept: Boolean) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.respondInvite(userId, inviteId, accept) }
+    }
+    fun requestConnection(recipientId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.requestConnection(userId, recipientId) }
+    }
+    fun acceptConnection(connectionId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.acceptConnection(userId, connectionId) }
+    }
+    fun blockConnection(connectionId: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.blockConnection(userId, connectionId) }
+    }
+    fun sendMessage(connectionId: String, text: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.sendMessage(userId, connectionId, text) }
+    }
+    fun postMoment(text: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.postMoment(userId, text) }
+    }
+    fun comment(momentId: String, text: String) {
+        val userId = mutableState.value.usuario?.id ?: return
+        changeEvent { social.comment(userId, momentId, text) }
     }
 
     private fun changeEvent(action: () -> Any) {

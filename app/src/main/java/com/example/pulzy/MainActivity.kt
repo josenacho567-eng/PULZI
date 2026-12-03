@@ -40,6 +40,7 @@ fun PulziApp(
     val eventStore by appViewModel.eventStore.collectAsState()
     val bookingStore by appViewModel.bookingStore.collectAsState()
     val paymentStore by appViewModel.paymentStore.collectAsState()
+    val socialStore by appViewModel.socialStore.collectAsState()
     val usuario = state.usuario ?: Usuario()
     val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
@@ -91,7 +92,7 @@ fun PulziApp(
             PulziDestination.Main -> Scaffold(
                 bottomBar = {
                     NavigationBar {
-                        listOf("Inicio" to "⌂", "Eventos" to "☆", "Planes" to "♧", "Perfil" to "☺").forEach { (title, symbol) ->
+                        listOf("Inicio" to "⌂", "Eventos" to "☆", "Planes" to "♧", "Social" to "✦", "Perfil" to "☺").forEach { (title, symbol) ->
                             NavigationBarItem(
                                 selected = selectedTab == title,
                                 onClick = {
@@ -142,6 +143,26 @@ fun PulziApp(
                         onRespond = appViewModel::respondToPlan,
                         onReserve = appViewModel::reserve,
                         onCancel = appViewModel::cancelReservation,
+                        error = state.error,
+                        modifier = Modifier.padding(padding)
+                    )
+                    "Social" -> SocialScreen(
+                        userId = usuario.id,
+                        groups = appViewModel.myGroups(usuario.id),
+                        invitations = appViewModel.myInvitations(usuario.id),
+                        connections = appViewModel.myConnections(usuario.id),
+                        moments = socialStore.moments,
+                        comments = socialStore.comments,
+                        messagesFor = { appViewModel.conversation(usuario.id, it) },
+                        onCreateGroup = appViewModel::createGroup,
+                        onInvite = appViewModel::inviteToGroup,
+                        onRespondInvite = appViewModel::respondToInvite,
+                        onRequestConnection = appViewModel::requestConnection,
+                        onAcceptConnection = appViewModel::acceptConnection,
+                        onBlockConnection = appViewModel::blockConnection,
+                        onSendMessage = appViewModel::sendMessage,
+                        onPostMoment = appViewModel::postMoment,
+                        onComment = appViewModel::comment,
                         error = state.error,
                         modifier = Modifier.padding(padding)
                     )
