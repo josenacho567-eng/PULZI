@@ -5,21 +5,39 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Cream = Color(0xFFFFF8EA)
-val Violet = Color(0xFF6633CC)
-val Yellow = Color(0xFFFFD84D)
-val Ink = Color(0xFF292039)
+private val PulzyColorScheme = lightColorScheme(
+    primary = Violet,
+    onPrimary = Color.White,
+    primaryContainer = VioletSoft,
+    onPrimaryContainer = Violet,
+    secondary = Yellow,
+    onSecondary = Ink,
+    secondaryContainer = YellowSoft,
+    onSecondaryContainer = YellowInk,
+    tertiary = Green,
+    onTertiary = Color.White,
+    tertiaryContainer = GreenSoft,
+    onTertiaryContainer = Green,
+    background = Paper,
+    onBackground = Ink,
+    surface = Paper,
+    onSurface = Ink,
+    surfaceVariant = Cream,
+    onSurfaceVariant = Muted,
+    outline = Line,
+    outlineVariant = TopbarLine,
+    error = Red,
+    onError = Color.White,
+    errorContainer = RedSoft,
+    onErrorContainer = Red
+)
 
 @Composable
 fun PulzyTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = lightColorScheme(
-            primary = Violet, onPrimary = Color.White,
-            secondary = Yellow, onSecondary = Ink,
-            background = Cream, surface = Cream,
-            onBackground = Ink, onSurface = Ink
-        ),
+        colorScheme = PulzyColorScheme,
         typography = Typography,
+        shapes = PulzyShapes,
         content = content
     )
 }
