@@ -50,8 +50,9 @@ class InMemoryEventRepository : EventRepository {
                 it.userId == actorId && it.active && it.role == VenueRole.ADMIN
             }) throw ExpectedFailure("No tienes permiso para dar acceso a este establecimiento.")
         if (userId.isBlank()) throw ExpectedFailure("Introduce el ID del usuario.")
+        val existingAccess = venue.access.firstOrNull { it.userId == userId }
         val updated = venue.copy(access = venue.access.filterNot { it.userId == userId } +
-            VenueAccess(userId, role, active))
+            VenueAccess(userId, role, active, existingAccess?.id ?: UUID.randomUUID().toString()))
         mutable.value = mutable.value.copy(establishments = mutable.value.establishments.map {
             if (it.id == venue.id) updated else it
         })

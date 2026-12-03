@@ -3,6 +3,7 @@ package com.example.pulzy.model
 import androidx.compose.ui.graphics.Color
 import java.util.Calendar
 import java.util.Date
+import java.util.UUID
 
 data class Event(
     val id: String,
@@ -24,7 +25,8 @@ data class Event(
 typealias Evento = Event
 
 enum class VenueRole { ADMIN, MANAGER }
-data class VenueAccess(val userId: String, val role: VenueRole, val active: Boolean)
+data class VenueAccess(val userId: String, val role: VenueRole, val active: Boolean,
+    val id: String = UUID.randomUUID().toString())
 data class Establishment(
     val id: String,
     val name: String,

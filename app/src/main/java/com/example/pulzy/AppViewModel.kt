@@ -20,7 +20,6 @@ import com.example.pulzy.model.GroupInvite
 import com.example.pulzy.model.Event
 import com.example.pulzy.model.VenueRole
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 import com.example.pulzy.model.Usuario
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -239,6 +238,5 @@ class AppViewModel(
         }
     }
 
-    fun updateUser(user: Usuario) { mutableState.value = mutableState.value.copy(usuario = user) }
     fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
 }

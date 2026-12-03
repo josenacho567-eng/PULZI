@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,7 +24,7 @@ fun HomeScreen(
     onNavigateToEvents: (topicFilter: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedEventForDetail by rememberSaveable { mutableStateOf<Event?>(null) }
+    var selectedEventForDetail by remember { mutableStateOf<Event?>(null) }
 
     Page(modifier = modifier) {
         // Marca e Identidad PULZI

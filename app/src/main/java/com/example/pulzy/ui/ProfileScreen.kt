@@ -1,5 +1,6 @@
 package com.example.pulzy.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,8 @@ import com.example.pulzy.model.DemoEvents
 import com.example.pulzy.model.Usuario
 import com.example.pulzy.model.VerificationStatus
 import com.example.pulzy.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen(
@@ -44,11 +47,13 @@ fun ProfileScreen(
     var universidad by remember(usuario.id) { mutableStateOf(usuario.universidad) }
     var correoUniversitario by remember(usuario.id) { mutableStateOf(usuario.correoUniversitario.orEmpty()) }
     val context = LocalContext.current
-    val photo = remember(usuario.fotoUri) {
-        usuario.fotoUri?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
-            }.getOrNull()
+    val photo by produceState<Bitmap?>(initialValue = null, usuario.fotoUri) {
+        value = withContext(Dispatchers.IO) {
+            usuario.fotoUri?.let { uri ->
+                runCatching {
+                    context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
+                }.getOrNull()
+            }
         }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -78,8 +83,9 @@ fun ProfileScreen(
                 ) {
                     Surface(color = Yellow, shape = RoundedCornerShape(18.dp)) {
                         Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                            if (photo != null) {
-                                Image(photo.asImageBitmap(), "Foto de perfil",
+                            val currentPhoto = photo
+                            if (currentPhoto != null) {
+                                Image(currentPhoto.asImageBitmap(), "Foto de perfil",
                                     Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                             } else {
                                 Text(usuario.nombre.take(1).uppercase(), fontSize = 32.sp, color = Ink)

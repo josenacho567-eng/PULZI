@@ -24,7 +24,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import com.example.pulzy.ui.theme.*
 
-private fun displayDate(event: Event): String = SimpleDateFormat("EEEE d 'de' MMMM · HH:mm", Locale("es", "BO")).format(event.date)
+private fun displayDate(event: Event): String = SimpleDateFormat("EEEE d 'de' MMMM · HH:mm", Locale.forLanguageTag("es-BO")).format(event.date)
 
 enum class PulziButtonVariant {
     Primary,

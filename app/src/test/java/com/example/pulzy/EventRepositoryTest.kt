@@ -25,6 +25,11 @@ class EventRepositoryTest {
         expectFailure { create(repo, "manager", venue.id) }
         repo.setAccess("owner", venue.id, "admin", VenueRole.ADMIN, true)
         assertTrue(repo.canManage("admin", event))
+        repo.setAccess("owner", venue.id, "temporary", VenueRole.MANAGER, true)
+        assertTrue(repo.canManage("temporary", event))
+        repo.setAccess("owner", venue.id, "temporary", VenueRole.MANAGER, false)
+        assertFalse(repo.canManage("temporary", event))
+        expectFailure { repo.closeRegistration("temporary", event.id) }
         assertTrue(repo.closeRegistration("admin", event.id).registrationClosed)
         expectFailure { repo.closeRegistration("outsider", event.id) }
     }
