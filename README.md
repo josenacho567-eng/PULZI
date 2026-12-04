@@ -17,6 +17,7 @@ Pantalla Compose <-- ViewModel por función (AndroidViewModel + StateFlow)
   - `PagosViewModel`: pagos simulados y comprobantes (`PaymentQueryRepository`, `PaymentCommandRepository` → `RoomPaymentRepository`).
   - `SocialViewModel`: grupos, invitaciones, conexiones, chat y momentos (`GroupRepository`, `ConnectionChatRepository`, `MomentRepository` → `RoomSocialRepository`).
 - **Contenedor de dependencias**: `DatabaseContainer` provee el singleton `PulziDatabase`, `SessionDataStore`, DAOs y repositorios Room.
+- **Dos APIs en un repositorio de datos**: `CityInfoRepository` reúne `getWeather()` (Open-Meteo) y `getHolidaysByYear()` (Nager.Date). `CityInfoContainer` comparte una instancia de `CityInfoRepositoryImpl` entre Clima y Calendario. Los casos de uso conservan sus contratos pequeños (`WeatherRepository` y `HolidayRepository`).
 
 ## Persistencia, transacciones y privacidad
 

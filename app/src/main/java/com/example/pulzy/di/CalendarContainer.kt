@@ -2,8 +2,6 @@ package com.example.pulzy.di
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.example.pulzy.data.remote.RetrofitClient
-import com.example.pulzy.data.repository.HolidayRepositoryImpl
 import com.example.pulzy.domain.repository.HolidayRepository
 import com.example.pulzy.domain.usecase.GetHolidaysByYearUseCase
 import com.example.pulzy.ui.calendar.CalendarViewModel
@@ -14,7 +12,7 @@ import com.example.pulzy.ui.calendar.CalendarViewModel
 object CalendarContainer {
 
     val holidayRepository: HolidayRepository by lazy {
-        HolidayRepositoryImpl(api = RetrofitClient.holidayApiService)
+        CityInfoContainer.repository
     }
 
     val getHolidaysByYearUseCase: GetHolidaysByYearUseCase by lazy {

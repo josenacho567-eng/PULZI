@@ -2,8 +2,6 @@ package com.example.pulzy.di
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import com.example.pulzy.data.remote.RetrofitClient
-import com.example.pulzy.data.repository.WeatherRepositoryImpl
 import com.example.pulzy.domain.repository.WeatherRepository
 import com.example.pulzy.domain.usecase.GetWeatherUseCase
 import com.example.pulzy.ui.weather.WeatherViewModel
@@ -14,7 +12,7 @@ import com.example.pulzy.ui.weather.WeatherViewModel
 object WeatherContainer {
 
     val weatherRepository: WeatherRepository by lazy {
-        WeatherRepositoryImpl(api = RetrofitClient.weatherApiService)
+        CityInfoContainer.repository
     }
 
     val getWeatherUseCase: GetWeatherUseCase by lazy {
