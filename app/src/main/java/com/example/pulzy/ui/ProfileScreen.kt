@@ -1,19 +1,27 @@
 package com.example.pulzy.ui
 
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -22,152 +30,169 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import com.example.pulzy.R
 import com.example.pulzy.model.DemoEvents
-import com.example.pulzy.model.Usuario
+import com.example.pulzy.model.PerfilCuenta
+import com.example.pulzy.model.VerificationStatus
 import com.example.pulzy.ui.theme.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ProfileScreen(
-    usuario: Usuario,
+    usuario: PerfilCuenta,
     onUpdateLikedTopics: (Set<String>) -> Unit,
     onPhotoSelected: (String) -> Unit,
+    onUpdateProfile: (String, String) -> Unit,
+    onRequestVerification: (String) -> Unit,
+    onReviewVerification: (Boolean) -> Unit,
+    groupCount: Int = 0,
+    planCount: Int = 0,
+    error: String? = null,
     onNavigateToSavedEvents: () -> Unit,
     onLogout: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val userLikedTopics = usuario.temas
     val savedEventIds = usuario.eventosGuardados
+    var nombre by remember(usuario.id) { mutableStateOf(usuario.nombre) }
+    var universidad by remember(usuario.id) { mutableStateOf(usuario.universidad) }
+    var correoUniversitario by remember(usuario.id) { mutableStateOf(usuario.correoUniversitario.orEmpty()) }
     val context = LocalContext.current
-    val photo = remember(usuario.fotoUri) {
-        usuario.fotoUri?.let { uri ->
-            runCatching {
-                context.contentResolver.openInputStream(Uri.parse(uri))?.use(BitmapFactory::decodeStream)
-            }.getOrNull()
+    val photo by produceState<Bitmap?>(initialValue = null, usuario.fotoUri) {
+        value = withContext(Dispatchers.IO) {
+            usuario.fotoUri?.let { uri ->
+                runCatching {
+                    context.contentResolver.openInputStream(uri.toUri())?.use(BitmapFactory::decodeStream)
+                }.getOrNull()
+            }
         }
     }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) onPhotoSelected(uri.toString())
+        uri?.let { onPhotoSelected(it.toString()) }
     }
-    Page(modifier = modifier) {
-        Heading(
-            title = "Tu espacio PULZI",
-            subtitle = "Gestiona tus preferencias universitarias y eventos guardados."
+    val userInitials = remember(usuario.nombre) { extractInitials(usuario.nombre) }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Paper)
+    ) {
+        PulziTopBar(
+            title = "Perfil",
+            userInitials = userInitials
         )
 
-        // Tarjeta Perfil de Usuario
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Violet),
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier.fillMaxWidth()
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
+            // Cabecera centrada estilo Figma (.profile-head)
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                Box(
+                    modifier = Modifier
+                        .size(84.dp)
+                        .clip(CircleShape)
+                        .background(GoldAvatar)
+                        .border(3.dp, GoldAvatar, CircleShape)
+                        .padding(3.dp)
+                        .clip(CircleShape)
+                        .clickable { photoPicker.launch("image/*") },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Surface(color = Yellow, shape = RoundedCornerShape(18.dp)) {
-                        Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                            if (photo != null) {
-                                Image(photo.asImageBitmap(), "Foto de perfil",
-                                    Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                            } else {
-                                Image(
-                                    painter = painterResource(R.drawable.venom),
-                                    contentDescription = stringResource(R.string.foto_perfil_venom),
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop
-                                )
-                            }
-                        }
-                    }
-
-                    Column {
-                        Text(
-                            text = usuario.nombre,
-                            color = Color.White,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold
+                    val currentPhoto = photo
+                    if (currentPhoto != null) {
+                        Image(
+                            bitmap = currentPhoto.asImageBitmap(),
+                            contentDescription = "Foto de perfil",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
-                        Text(
-                            text = "La Paz, Bolivia · ${usuario.universidad}",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 13.sp
+                    } else {
+                        Image(
+                            painter = painterResource(R.drawable.venom),
+                            contentDescription = stringResource(R.string.foto_perfil_venom),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
                         )
                     }
                 }
 
-                Text("Cambiar foto", color = Yellow, fontWeight = FontWeight.Bold)
-
-            }
-        }
-
-        // Tarjeta Resumen de Eventos Guardados
-        Card(
-            colors = CardDefaults.cardColors(containerColor = Color.White),
-            shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, Ink.copy(alpha = 0.1f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "★ Mis eventos guardados",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Tienes ${savedEventIds.size} plan(es) guardado(s)",
-                        fontSize = 13.sp,
-                        color = Ink.copy(alpha = 0.7f)
-                    )
-                }
-
-                Button(
-                    onClick = onNavigateToSavedEvents,
-                    colors = ButtonDefaults.buttonColors(containerColor = Yellow, contentColor = Ink),
-                    shape = RoundedCornerShape(14.dp)
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Text("Ver guardados", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        text = usuario.nombre,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Ink,
+                        letterSpacing = (-0.4).sp
+                    )
+                    Text(
+                        text = "${usuario.universidad} · La Paz, Bolivia",
+                        fontSize = 13.sp,
+                        color = Muted
+                    )
                 }
-            }
-        }
 
-        // Selección Interactiva de Temas Favoritos
+                Text("ID para invitaciones: ${usuario.id}", color = Muted, fontSize = 12.sp)
+            }
+
         Card(
             colors = CardDefaults.cardColors(containerColor = Color.White),
             shape = RoundedCornerShape(20.dp),
-            border = BorderStroke(1.dp, Ink.copy(alpha = 0.1f)),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Tus temas de interés",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        color = Ink
-                    )
-                    Text(
-                        text = "Selecciona tus temas preferidos para personalizar tu pantalla de Inicio:",
-                        fontSize = 13.sp,
-                        color = Ink.copy(alpha = 0.7f)
-                    )
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Editar perfil", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Ink)
+                PulziField(nombre, { nombre = it }, "Nombre")
+                PulziField(universidad, { universidad = it }, "Universidad")
+                PulziButton("Guardar cambios", { onUpdateProfile(nombre, universidad) })
+                HorizontalDivider()
+                Text("Verificación universitaria (demostración)", fontWeight = FontWeight.Bold, color = Ink)
+                Text(
+                    when (usuario.verificacion) {
+                        VerificationStatus.NONE -> "Sin solicitud"
+                        VerificationStatus.PENDING -> "Solicitud pendiente"
+                        VerificationStatus.APPROVED -> "Aprobada en esta demostración; el correo no fue comprobado"
+                        VerificationStatus.REJECTED -> "Rechazada en esta demostración"
+                    },
+                    color = Ink
+                )
+                PulziField(correoUniversitario, { correoUniversitario = it }, "Correo universitario")
+                PulziButton("Solicitar verificación", { onRequestVerification(correoUniversitario) })
+                if (usuario.verificacion == VerificationStatus.PENDING) {
+                    Text("Acción de demostración: decide la solicitud localmente.", color = Ink)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { onReviewVerification(true) }) { Text("Aprobar demo") }
+                        TextButton(onClick = { onReviewVerification(false) }) { Text("Rechazar demo") }
+                    }
                 }
+                if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        }
+
+
+            // Sección interactiva de intereses estilo Figma (.interest-list)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PulziSectionTitle(
+                    title = "Tus intereses",
+                    actionText = "${userLikedTopics.size} activos"
+                )
+                Text(
+                    text = "Toca tus temas preferidos para personalizar tu pantalla de Inicio:",
+                    fontSize = 12.sp,
+                    color = Muted
+                )
 
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
@@ -176,60 +201,172 @@ fun ProfileScreen(
                 ) {
                     DemoEvents.topics.forEach { topic ->
                         val isSelected = userLikedTopics.contains(topic)
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                val updated = if (isSelected) {
-                                    userLikedTopics - topic
-                                } else {
-                                    userLikedTopics + topic
+                        Surface(
+                            color = if (isSelected) VioletSoft else Color.White,
+                            contentColor = if (isSelected) Violet else Muted,
+                            shape = RoundedCornerShape(18.dp),
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (isSelected) Violet.copy(alpha = 0.35f) else Line
+                            ),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable {
+                                    val updated = if (isSelected) {
+                                        userLikedTopics - topic
+                                    } else {
+                                        userLikedTopics + topic
+                                    }
+                                    onUpdateLikedTopics(updated)
                                 }
-                                onUpdateLikedTopics(updated)
-                            },
-                            label = {
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = PulziIcons.Check,
+                                        contentDescription = null,
+                                        tint = Violet,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
                                 Text(
                                     text = topic,
-                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                    fontSize = 13.sp
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                 )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = Violet,
-                                selectedLabelColor = Color.White,
-                                containerColor = Cream,
-                                labelColor = Ink
-                            ),
-                            border = FilterChipDefaults.filterChipBorder(
-                                enabled = true,
-                                selected = isSelected,
-                                borderColor = if (isSelected) Violet else Ink.copy(alpha = 0.15f),
-                                selectedBorderColor = Violet,
-                                borderWidth = 1.dp
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
+                            }
+                        }
                     }
                 }
             }
+
+            // Fila de estadísticas estilo Figma (.profile-stats)
+            Column {
+                HorizontalDivider(thickness = 1.dp, color = Line)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 16.dp),
+                    horizontalArrangement = Arrangement.SpaceAround
+                ) {
+                    ProfileStatItem(value = "${savedEventIds.size}", label = "Guardados")
+                    ProfileStatItem(value = "$groupCount", label = "Grupos")
+                    ProfileStatItem(value = "$planCount", label = "Planes")
+                }
+                HorizontalDivider(thickness = 1.dp, color = Line)
+            }
+
+            // Lista de menú estilo Figma (.menu-list)
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ProfileMenuItem(
+                    icon = PulziIcons.Bookmark,
+                    title = "Eventos guardados",
+                    badgeText = "${savedEventIds.size}",
+                    onClick = onNavigateToSavedEvents
+                )
+                HorizontalDivider(thickness = 1.dp, color = Line)
+                ProfileMenuItem(
+                    icon = PulziIcons.User,
+                    title = "Cambiar foto de perfil",
+                    onClick = { photoPicker.launch("image/*") }
+                )
+                HorizontalDivider(thickness = 1.dp, color = Line)
+            }
+
+            // Botón de Cerrar Sesión estilo Figma (.outline)
+            OutlinedButton(
+                onClick = onLogout,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = Red
+                ),
+                border = BorderStroke(1.dp, Line),
+                shape = RoundedCornerShape(13.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+            ) {
+                Icon(
+                    imageVector = PulziIcons.Logout,
+                    contentDescription = null,
+                    tint = Red,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Cerrar sesión",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Red
+                )
+            }
+
+            Spacer(Modifier.height(6.dp))
         }
+    }
+}
 
-        Spacer(Modifier.height(8.dp))
+@Composable
+private fun ProfileStatItem(value: String, label: String) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = value,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Ink
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = Muted
+        )
+    }
+}
 
-        // Botón de Cerrar Sesión
-        Button(
-            onClick = onLogout,
-            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Violet),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.5.dp, Violet),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-        ) {
-            Text("Cerrar sesión (Volver al ingreso)", fontWeight = FontWeight.Bold)
+@Composable
+private fun ProfileMenuItem(
+    icon: ImageVector,
+    title: String,
+    badgeText: String? = null,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = Ink,
+            modifier = Modifier.size(19.dp)
+        )
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = Ink,
+            modifier = Modifier.weight(1f)
+        )
+        if (badgeText != null) {
+            PulziStatusPill(text = badgeText, tone = StatusTone.Purple)
         }
-
-        HorizontalDivider(color = Ink.copy(alpha = 0.1f))
-
+        Icon(
+            imageVector = PulziIcons.ChevronRight,
+            contentDescription = null,
+            tint = Muted,
+            modifier = Modifier.size(17.dp)
+        )
     }
 }
 
@@ -238,9 +375,13 @@ fun ProfileScreen(
 private fun ProfileScreenPreview() {
     PulzyTheme {
         ProfileScreen(
-            usuario = Usuario().alternarGuardado(com.example.pulzy.model.DemoEvents.eventos.getValue("evt_1")),
+            usuario = PerfilCuenta(nombre = "María Rivera", universidad = "UMSA")
+                ,
             onUpdateLikedTopics = {},
             onPhotoSelected = {},
+            onUpdateProfile = { _, _ -> },
+            onRequestVerification = {},
+            onReviewVerification = {},
             onNavigateToSavedEvents = {},
             onLogout = {}
         )
