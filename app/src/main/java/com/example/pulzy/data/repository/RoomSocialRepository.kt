@@ -38,50 +38,43 @@ class RoomSocialRepository(
 ) : SocialRepository {
 
     private suspend fun requireUser(id: String) {
-        if (id.isBlank() || userDao.getUsuarioById(id) == null) {
+        if (id.isBlank() || !existeUsuarioEnBaseDeDatos(id)) {
             throw ExpectedFailure("No se encontró el usuario.")
         }
     }
 
     override fun observarGruposDelUsuario(userId: String): Flow<List<SocialGroup>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return socialDao.observeGruposConMiembrosDelUsuario(userId)
-            .map { grupos -> grupos.map { it.toDomain() } }
+        return leerGruposEnBaseDeDatos(userId)
     }
 
     override fun observarInvitacionesDelUsuario(userId: String): Flow<List<GroupInvite>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return socialDao.observeInvitacionesDelUsuario(userId)
-            .map { invitaciones -> invitaciones.map { it.toDomain() } }
+        return leerInvitacionesEnBaseDeDatos(userId)
     }
 
     override fun observarConexionesDelUsuario(userId: String): Flow<List<Connection>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return socialDao.observeConexionesDelUsuario(userId)
-            .map { conexiones -> conexiones.map { it.toDomain() } }
+        return leerConexionesEnBaseDeDatos(userId)
     }
 
     override fun observarMensajesDelUsuario(userId: String): Flow<Map<String, List<ChatMessage>>> {
         if (userId.isBlank()) return flowOf(emptyMap())
-        return socialDao.observeMensajesDelUsuario(userId)
-            .map { mensajes -> mensajes.map { it.toDomain() }.groupBy { it.connectionId } }
+        return leerMensajesEnBaseDeDatos(userId)
     }
 
     override fun observarConversacion(userId: String, connectionId: String): Flow<List<ChatMessage>> {
         if (userId.isBlank() || connectionId.isBlank()) return flowOf(emptyList())
-        return socialDao.observeConversacionDelUsuario(userId, connectionId)
-            .map { mensajes -> mensajes.map { it.toDomain() } }
+        return leerConversacionEnBaseDeDatos(userId, connectionId)
     }
 
-    override fun observarMomentos(): Flow<List<Moment>> =
-        socialDao.observeMomentosOrdenados().map { momentos -> momentos.map { it.toDomain() } }
+    override fun observarMomentos(): Flow<List<Moment>> = leerMomentosEnBaseDeDatos()
 
-    override fun observarComentarios(): Flow<List<MomentComment>> =
-        socialDao.observeTodosComentarios().map { comentarios -> comentarios.map { it.toDomain() } }
+    override fun observarComentarios(): Flow<List<MomentComment>> = leerComentariosEnBaseDeDatos()
 
     override suspend fun createGroup(actorId: String, name: String): SocialGroup =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
+            ejecutarTransaccionEnBaseDeDatos {
                 requireUser(actorId)
                 if (name.isBlank()) throw ExpectedFailure("Introduce un nombre para el grupo.")
 
@@ -95,29 +88,27 @@ class RoomSocialRepository(
                     usuarioId = actorId
                 )
 
-                socialDao.insertGrupoAbort(grupo)
-                socialDao.insertGrupoMiembroAbort(creadorMiembro)
-
+                guardarGrupoEnBaseDeDatos(grupo, creadorMiembro)
                 grupo.toDomain(setOf(actorId))
             }
         }
 
     override suspend fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
+            ejecutarTransaccionEnBaseDeDatos {
                 val cleanRecipient = recipientId.trim()
                 requireUser(cleanRecipient)
-                val group = socialDao.getGrupoById(groupId)
+                val group = obtenerGrupoEnBaseDeDatos(groupId)
                     ?: throw ExpectedFailure("No se encontró el grupo.")
                 if (group.creadorId != actorId) {
                     throw ExpectedFailure("Solo quien creó el grupo puede invitar.")
                 }
 
-                val members = socialDao.getMiembrosByGrupoId(groupId)
+                val members = obtenerMiembrosDeGrupoEnBaseDeDatos(groupId)
                 if (cleanRecipient in members) {
                     throw ExpectedFailure("El usuario ya pertenece al grupo.")
                 }
-                if (socialDao.countPendingInvitacion(groupId, cleanRecipient) > 0) {
+                if (contarInvitacionesPendientesEnBaseDeDatos(groupId, cleanRecipient) > 0) {
                     throw ExpectedFailure("Ya hay una invitación pendiente para este usuario.")
                 }
 
@@ -127,15 +118,15 @@ class RoomSocialRepository(
                     destinatarioId = cleanRecipient,
                     estado = InviteStatus.PENDING
                 )
-                socialDao.insertInvitacionGrupoAbort(invite)
+                guardarInvitacionEnBaseDeDatos(invite)
                 invite.toDomain()
             }
         }
 
     override suspend fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val invite = socialDao.getInvitacionById(inviteId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val invite = obtenerInvitacionEnBaseDeDatos(inviteId)
                     ?: throw ExpectedFailure("No se encontró la invitación.")
                 if (invite.destinatarioId != actorId) {
                     throw ExpectedFailure("No puedes responder esta invitación.")
@@ -147,13 +138,13 @@ class RoomSocialRepository(
                 val updated = invite.copy(
                     estado = if (accept) InviteStatus.ACCEPTED else InviteStatus.DECLINED
                 )
-                socialDao.updateInvitacionGrupo(updated)
+                actualizarInvitacionEnBaseDeDatos(updated)
 
                 if (accept) {
-                    if (socialDao.getGrupoById(invite.grupoId) == null) {
+                    if (obtenerGrupoEnBaseDeDatos(invite.grupoId) == null) {
                         throw ExpectedFailure("No se encontró el grupo.")
                     }
-                    socialDao.insertGrupoMiembroAbort(
+                    guardarMiembroEnBaseDeDatos(
                         GrupoMiembroEntity(
                             grupoId = invite.grupoId,
                             usuarioId = actorId
@@ -167,14 +158,14 @@ class RoomSocialRepository(
 
     override suspend fun requestConnection(actorId: String, recipientId: String): Connection =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
+            ejecutarTransaccionEnBaseDeDatos {
                 val cleanRecipient = recipientId.trim()
                 requireUser(actorId)
                 requireUser(cleanRecipient)
                 if (actorId == cleanRecipient) {
                     throw ExpectedFailure("No puedes conectarte contigo mismo.")
                 }
-                if (socialDao.getConexionEntre(actorId, cleanRecipient) != null) {
+                if (obtenerConexionEntreEnBaseDeDatos(actorId, cleanRecipient) != null) {
                     throw ExpectedFailure("Ya existe una solicitud o conexión entre estos usuarios.")
                 }
 
@@ -185,7 +176,7 @@ class RoomSocialRepository(
                     estado = ConnectionStatus.PENDING
                 )
                 try {
-                    socialDao.insertConexionAbort(entity)
+                    guardarConexionEnBaseDeDatos(entity)
                 } catch (_: SQLiteConstraintException) {
                     throw ExpectedFailure("Ya existe una solicitud o conexión entre estos usuarios.")
                 }
@@ -195,8 +186,8 @@ class RoomSocialRepository(
 
     override suspend fun acceptConnection(actorId: String, connectionId: String): Connection =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val connection = socialDao.getConexionById(connectionId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val connection = obtenerConexionPorIdEnBaseDeDatos(connectionId)
                     ?: throw ExpectedFailure("No se encontró la conexión.")
                 if (connection.destinatarioId != actorId) {
                     throw ExpectedFailure("Solo el destinatario puede aceptar.")
@@ -206,15 +197,15 @@ class RoomSocialRepository(
                 }
 
                 val accepted = connection.copy(estado = ConnectionStatus.ACCEPTED)
-                socialDao.updateConexion(accepted)
+                actualizarConexionEnBaseDeDatos(accepted)
                 accepted.toDomain()
             }
         }
 
     override suspend fun blockConnection(actorId: String, connectionId: String): Connection =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val connection = socialDao.getConexionById(connectionId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val connection = obtenerConexionPorIdEnBaseDeDatos(connectionId)
                     ?: throw ExpectedFailure("No se encontró la conexión.")
                 if (actorId != connection.solicitanteId && actorId != connection.destinatarioId) {
                     throw ExpectedFailure("No perteneces a esta conexión.")
@@ -224,15 +215,15 @@ class RoomSocialRepository(
                 }
 
                 val blocked = connection.copy(estado = ConnectionStatus.BLOCKED)
-                socialDao.updateConexion(blocked)
+                actualizarConexionEnBaseDeDatos(blocked)
                 blocked.toDomain()
             }
         }
 
     override suspend fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val connection = socialDao.getConexionById(connectionId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val connection = obtenerConexionPorIdEnBaseDeDatos(connectionId)
                     ?: throw ExpectedFailure("No se encontró la conexión.")
                 if (actorId != connection.solicitanteId && actorId != connection.destinatarioId) {
                     throw ExpectedFailure("No perteneces a esta conexión.")
@@ -251,14 +242,14 @@ class RoomSocialRepository(
                     texto = text.trim(),
                     enviadoEnMillis = now().time
                 )
-                socialDao.insertMensajeAbort(message)
+                guardarMensajeEnBaseDeDatos(message)
                 message.toDomain()
             }
         }
 
     override suspend fun postMoment(actorId: String, text: String): Moment =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
+            ejecutarTransaccionEnBaseDeDatos {
                 requireUser(actorId)
                 if (text.isBlank()) {
                     throw ExpectedFailure("Escribe algo para publicar el momento.")
@@ -270,16 +261,16 @@ class RoomSocialRepository(
                     texto = text.trim(),
                     creadoEnMillis = now().time
                 )
-                socialDao.insertMomentoAbort(momento)
+                guardarMomentoEnBaseDeDatos(momento)
                 momento.toDomain()
             }
         }
 
     override suspend fun comment(actorId: String, momentId: String, text: String): MomentComment =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
+            ejecutarTransaccionEnBaseDeDatos {
                 requireUser(actorId)
-                if (socialDao.getMomentoById(momentId) == null) {
+                if (!existeMomentoEnBaseDeDatos(momentId)) {
                     throw ExpectedFailure("No se encontró el momento.")
                 }
                 if (text.isBlank()) {
@@ -293,8 +284,100 @@ class RoomSocialRepository(
                     texto = text.trim(),
                     creadoEnMillis = now().time
                 )
-                socialDao.insertComentarioAbort(comentario)
+                guardarComentarioEnBaseDeDatos(comentario)
                 comentario.toDomain()
             }
         }
+
+    // --- Funciones de base de datos ---
+
+    private suspend fun <T> ejecutarTransaccionEnBaseDeDatos(bloque: suspend () -> T): T =
+        database.ejecutarEnTransaccion(bloque)
+
+    private suspend fun existeUsuarioEnBaseDeDatos(userId: String): Boolean =
+        userDao.getUsuarioById(userId) != null
+
+    private fun leerGruposEnBaseDeDatos(userId: String): Flow<List<SocialGroup>> =
+        socialDao.observeGruposConMiembrosDelUsuario(userId)
+            .map { grupos -> grupos.map { it.toDomain() } }
+
+    private fun leerInvitacionesEnBaseDeDatos(userId: String): Flow<List<GroupInvite>> =
+        socialDao.observeInvitacionesDelUsuario(userId)
+            .map { invitaciones -> invitaciones.map { it.toDomain() } }
+
+    private fun leerConexionesEnBaseDeDatos(userId: String): Flow<List<Connection>> =
+        socialDao.observeConexionesDelUsuario(userId)
+            .map { conexiones -> conexiones.map { it.toDomain() } }
+
+    private fun leerMensajesEnBaseDeDatos(userId: String): Flow<Map<String, List<ChatMessage>>> =
+        socialDao.observeMensajesDelUsuario(userId)
+            .map { mensajes -> mensajes.map { it.toDomain() }.groupBy { it.connectionId } }
+
+    private fun leerConversacionEnBaseDeDatos(userId: String, connectionId: String): Flow<List<ChatMessage>> =
+        socialDao.observeConversacionDelUsuario(userId, connectionId)
+            .map { mensajes -> mensajes.map { it.toDomain() } }
+
+    private fun leerMomentosEnBaseDeDatos(): Flow<List<Moment>> =
+        socialDao.observeMomentosOrdenados().map { momentos -> momentos.map { it.toDomain() } }
+
+    private fun leerComentariosEnBaseDeDatos(): Flow<List<MomentComment>> =
+        socialDao.observeTodosComentarios().map { comentarios -> comentarios.map { it.toDomain() } }
+
+    private suspend fun obtenerGrupoEnBaseDeDatos(groupId: String): GrupoEntity? =
+        socialDao.getGrupoById(groupId)
+
+    private suspend fun obtenerMiembrosDeGrupoEnBaseDeDatos(groupId: String): List<String> =
+        socialDao.getMiembrosByGrupoId(groupId)
+
+    private suspend fun contarInvitacionesPendientesEnBaseDeDatos(groupId: String, recipientId: String): Int =
+        socialDao.countPendingInvitacion(groupId, recipientId)
+
+    private suspend fun obtenerInvitacionEnBaseDeDatos(inviteId: String): InvitacionGrupoEntity? =
+        socialDao.getInvitacionById(inviteId)
+
+    private suspend fun guardarGrupoEnBaseDeDatos(grupo: GrupoEntity, creador: GrupoMiembroEntity) {
+        socialDao.insertGrupoAbort(grupo)
+        socialDao.insertGrupoMiembroAbort(creador)
+    }
+
+    private suspend fun guardarInvitacionEnBaseDeDatos(invitacion: InvitacionGrupoEntity) {
+        socialDao.insertInvitacionGrupoAbort(invitacion)
+    }
+
+    private suspend fun actualizarInvitacionEnBaseDeDatos(invitacion: InvitacionGrupoEntity) {
+        socialDao.updateInvitacionGrupo(invitacion)
+    }
+
+    private suspend fun guardarMiembroEnBaseDeDatos(miembro: GrupoMiembroEntity) {
+        socialDao.insertGrupoMiembroAbort(miembro)
+    }
+
+    private suspend fun obtenerConexionEntreEnBaseDeDatos(u1: String, u2: String): ConexionEntity? =
+        socialDao.getConexionEntre(u1, u2)
+
+    private suspend fun obtenerConexionPorIdEnBaseDeDatos(connectionId: String): ConexionEntity? =
+        socialDao.getConexionById(connectionId)
+
+    private suspend fun guardarConexionEnBaseDeDatos(conexion: ConexionEntity) {
+        socialDao.insertConexionAbort(conexion)
+    }
+
+    private suspend fun actualizarConexionEnBaseDeDatos(conexion: ConexionEntity) {
+        socialDao.updateConexion(conexion)
+    }
+
+    private suspend fun guardarMensajeEnBaseDeDatos(mensaje: MensajeEntity) {
+        socialDao.insertMensajeAbort(mensaje)
+    }
+
+    private suspend fun guardarMomentoEnBaseDeDatos(momento: MomentoEntity) {
+        socialDao.insertMomentoAbort(momento)
+    }
+
+    private suspend fun existeMomentoEnBaseDeDatos(momentId: String): Boolean =
+        socialDao.getMomentoById(momentId) != null
+
+    private suspend fun guardarComentarioEnBaseDeDatos(comentario: ComentarioEntity) {
+        socialDao.insertComentarioAbort(comentario)
+    }
 }

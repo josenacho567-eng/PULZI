@@ -10,7 +10,6 @@ import com.example.pulzy.ui.weather.WeatherViewModel
 
 /**
  * Contenedor de inyección manual (Composition Root) para el módulo de Clima.
- * Sigue la convención del proyecto utilizada en [CalendarContainer].
  */
 object WeatherContainer {
 

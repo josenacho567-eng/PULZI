@@ -1,12 +1,10 @@
 package com.example.pulzy.data.repository
 
 import com.example.pulzy.data.remote.HolidayApiService
-import com.example.pulzy.data.remote.HolidayDto
+import com.example.pulzy.data.remote.toDomain
 import com.example.pulzy.domain.model.Holiday
 import com.example.pulzy.domain.repository.HolidayRepository
 import java.io.IOException
-import java.time.LocalDate
-import java.time.format.DateTimeParseException
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -14,25 +12,24 @@ import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 
 /**
- * Implementación de [HolidayRepository] con caché en memoria por año y ejecución en [Dispatchers.IO].
+ * Implementación de [HolidayRepository] con las funciones de API y almacenamiento local
+ * separadas para poder acoplarlas o desacoplarlas con facilidad.
  */
 class HolidayRepositoryImpl(
     private val api: HolidayApiService
 ) : HolidayRepository {
 
-    // Caché thread-safe en memoria para evitar llamadas de red duplicadas del mismo año
     private val cache = ConcurrentHashMap<Int, List<Holiday>>()
 
     override suspend fun getHolidaysByYear(year: Int): Result<List<Holiday>> {
-        cache[year]?.let { cachedList ->
+        obtenerFeriadosDeLocal(year)?.let { cachedList ->
             return Result.success(cachedList)
         }
 
         return withContext(Dispatchers.IO) {
             try {
-                val dtos = api.getHolidays(year)
-                val domainHolidays = dtos.mapNotNull { it.toDomain() }
-                cache[year] = domainHolidays
+                val domainHolidays = obtenerFeriadosDeApi(year)
+                guardarFeriadosEnLocal(year, domainHolidays)
                 Result.success(domainHolidays)
             } catch (e: CancellationException) {
                 throw e
@@ -46,16 +43,19 @@ class HolidayRepositoryImpl(
         }
     }
 
-    private fun HolidayDto.toDomain(): Holiday? {
-        return try {
-            val parsedDate = LocalDate.parse(this.date)
-            Holiday(
-                date = parsedDate,
-                localName = this.localName ?: this.name,
-                name = this.name
-            )
-        } catch (e: DateTimeParseException) {
-            null
-        }
+    // --- Funciones de API ---
+
+    suspend fun obtenerFeriadosDeApi(year: Int): List<Holiday> {
+        return api.getHolidays(year).mapNotNull { it.toDomain() }
+    }
+
+    // --- Funciones de almacenamiento local ---
+
+    fun obtenerFeriadosDeLocal(year: Int): List<Holiday>? {
+        return cache[year]
+    }
+
+    fun guardarFeriadosEnLocal(year: Int, holidays: List<Holiday>) {
+        cache[year] = holidays
     }
 }

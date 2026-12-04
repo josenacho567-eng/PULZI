@@ -8,7 +8,9 @@ import com.example.pulzy.data.local.dao.UserDao
 import com.example.pulzy.data.local.dao.VenueDao
 import com.example.pulzy.data.local.entities.AccesoEstablecimientoEntity
 import com.example.pulzy.data.local.entities.EstablecimientoEntity
+import com.example.pulzy.data.local.entities.EventoEntity
 import com.example.pulzy.data.local.entities.EventoGuardadoEntity
+import com.example.pulzy.data.local.entities.TemaEntity
 import com.example.pulzy.data.local.mappers.toDomain
 import com.example.pulzy.data.local.mappers.toEntity
 import com.example.pulzy.model.Establishment
@@ -36,53 +38,27 @@ class RoomEventRepository(
     externalScope: CoroutineScope = CoroutineScope(Dispatchers.IO)
 ) : EventRepository {
 
-    override val state: StateFlow<EventStoreState> = combine(
-        eventDao.observeEventos(),
-        venueDao.observeEstablecimientos(),
-        userDao.observeTodosEventosGuardados()
-    ) { eventosEntities, estEntities, guardadosEntities ->
-
-        val temasMap = userDao.getTodosTemas().associateBy { it.id }
-
-        val events = eventosEntities.map { entity ->
-            val topicName = entity.temaId?.let { temasMap[it]?.nombre } ?: "Comunidad"
-            entity.toDomain(topicName = topicName)
-        }
-
-        val establishments = estEntities.map { estEntity ->
-            val accesos = venueDao.getAccesosByEstablecimientoId(estEntity.id).map { it.toDomain() }
-            estEntity.toDomain(accessList = accesos)
-        }
-
-        val savedByUser = guardadosEntities
-            .groupBy({ it.usuarioId }, { it.eventoId })
-            .mapValues { it.value.toSet() }
-
-        EventStoreState(
-            events = events,
-            establishments = establishments,
-            savedByUser = savedByUser
+    override val state: StateFlow<EventStoreState> = observarEstadoEnBaseDeDatos()
+        .stateIn(
+            scope = externalScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = EventStoreState(emptyList(), emptyList())
         )
-    }.stateIn(
-        scope = externalScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = EventStoreState(emptyList(), emptyList())
-    )
 
-    override suspend fun createEstablishment(userId: String, name: String, location: String): Establishment = withContext(Dispatchers.IO) {
-        if (userId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un establecimiento.")
-        if (name.isBlank() || location.isBlank()) throw ExpectedFailure("Completa el nombre y lugar del establecimiento.")
+    override suspend fun createEstablishment(userId: String, name: String, location: String): Establishment =
+        withContext(Dispatchers.IO) {
+            if (userId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un establecimiento.")
+            if (name.isBlank() || location.isBlank()) throw ExpectedFailure("Completa el nombre y lugar del establecimiento.")
 
-        val venueEntity = EstablecimientoEntity(
-            id = UUID.randomUUID().toString(),
-            nombre = name.trim(),
-            ubicacion = location.trim(),
-            creadorId = userId
-        )
-        venueDao.insertEstablecimiento(venueEntity)
-
-        venueEntity.toDomain()
-    }
+            val venueEntity = EstablecimientoEntity(
+                id = UUID.randomUUID().toString(),
+                nombre = name.trim(),
+                ubicacion = location.trim(),
+                creadorId = userId
+            )
+            guardarEstablecimientoEnBaseDeDatos(venueEntity)
+            venueEntity.toDomain()
+        }
 
     override suspend fun setAccess(
         actorId: String,
@@ -91,10 +67,10 @@ class RoomEventRepository(
         role: VenueRole,
         active: Boolean
     ): Establishment = withContext(Dispatchers.IO) {
-        val venueEntity = venueDao.getEstablecimientoById(establishmentId)
+        val venueEntity = obtenerEstablecimientoPorIdEnBaseDeDatos(establishmentId)
             ?: throw ExpectedFailure("No se encontró el establecimiento.")
 
-        val accesos = venueDao.getAccesosByEstablecimientoId(establishmentId)
+        val accesos = obtenerAccesosPorEstablecimientoEnBaseDeDatos(establishmentId)
         val isOwner = venueEntity.creadorId == actorId
         val isAdmin = accesos.any { it.usuarioId == actorId && it.activo && it.rol == VenueRole.ADMIN }
 
@@ -112,9 +88,8 @@ class RoomEventRepository(
             activo = active
         )
 
-        venueDao.insertAcceso(accesoEntity)
-
-        val updatedAccesos = venueDao.getAccesosByEstablecimientoId(establishmentId).map { it.toDomain() }
+        guardarAccesoEnBaseDeDatos(accesoEntity)
+        val updatedAccesos = obtenerAccesosPorEstablecimientoEnBaseDeDatos(establishmentId).map { it.toDomain() }
         venueEntity.toDomain(accessList = updatedAccesos)
     }
 
@@ -136,11 +111,12 @@ class RoomEventRepository(
         if (!date.after(Date())) throw ExpectedFailure("La fecha del evento debe ser futura.")
 
         val venue = establishmentId?.let { id ->
-            venueDao.getEstablecimientoById(id) ?: throw ExpectedFailure("No se encontró el establecimiento.")
+            obtenerEstablecimientoPorIdEnBaseDeDatos(id)
+                ?: throw ExpectedFailure("No se encontró el establecimiento.")
         }
 
         if (venue != null) {
-            val accesos = venueDao.getAccesosByEstablecimientoId(venue.id)
+            val accesos = obtenerAccesosPorEstablecimientoEnBaseDeDatos(venue.id)
             val isOwner = venue.creadorId == actorId
             val hasAccess = accesos.any {
                 it.usuarioId == actorId && it.activo && (it.rol == VenueRole.ADMIN || it.rol == VenueRole.MANAGER)
@@ -150,8 +126,7 @@ class RoomEventRepository(
             }
         }
 
-        val temas = userDao.getTodosTemas()
-        val temaMatch = temas.firstOrNull { it.nombre.equals(topic, ignoreCase = true) }
+        val temaMatch = obtenerTodosTemasEnBaseDeDatos().firstOrNull { it.nombre.equals(topic, ignoreCase = true) }
 
         val localDateTime = date.toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
         val formattedDate = SimpleDateFormat("EEE d MMM · HH:mm", Locale.forLanguageTag("es-BO")).format(date)
@@ -173,7 +148,7 @@ class RoomEventRepository(
             priceCents = priceCents
         )
 
-        eventDao.insertEvento(event.toEntity(temaId = temaMatch?.id))
+        guardarEventoEnBaseDeDatos(event.toEntity(temaId = temaMatch?.id))
         event
     }
 
@@ -181,39 +156,43 @@ class RoomEventRepository(
         if (actorId.isBlank()) return@withContext false
         if (event.creatorId == actorId) return@withContext true
         val venueId = event.venueId ?: return@withContext false
-        val accesos = venueDao.getAccesosByEstablecimientoId(venueId)
+        val accesos = obtenerAccesosPorEstablecimientoEnBaseDeDatos(venueId)
         accesos.any { it.usuarioId == actorId && it.activo && (it.rol == VenueRole.ADMIN || it.rol == VenueRole.MANAGER) }
     }
 
     override suspend fun closeRegistration(actorId: String, eventId: String): Event = withContext(Dispatchers.IO) {
-        val eventEntity = eventDao.getEventoById(eventId) ?: throw ExpectedFailure("No se encontró el evento.")
-        val topicName = eventEntity.temaId?.let { temaId -> userDao.getTodosTemas().firstOrNull { it.id == temaId }?.nombre } ?: "Comunidad"
+        val eventEntity = obtenerEventoPorIdEnBaseDeDatos(eventId)
+            ?: throw ExpectedFailure("No se encontró el evento.")
+        val topicName = eventEntity.temaId?.let { temaId ->
+            obtenerTodosTemasEnBaseDeDatos().firstOrNull { it.id == temaId }?.nombre
+        } ?: "Comunidad"
         val domainEvent = eventEntity.toDomain(topicName = topicName)
 
         if (!canManage(actorId, domainEvent)) throw ExpectedFailure("No tienes permiso para gestionar este evento.")
 
         val closedEntity = eventEntity.copy(inscripcionCerrada = true)
-        eventDao.updateEvento(closedEntity)
+        actualizarEventoEnBaseDeDatos(closedEntity)
         closedEntity.toDomain(topicName = topicName)
     }
 
     override suspend fun save(userId: String, eventId: String): Set<String> = withContext(Dispatchers.IO) {
         if (userId.isBlank()) throw ExpectedFailure("Inicia sesión para guardar eventos.")
-        val event = eventDao.getEventoById(eventId) ?: throw ExpectedFailure("No se encontró el evento.")
+        val event = obtenerEventoPorIdEnBaseDeDatos(eventId)
+            ?: throw ExpectedFailure("No se encontró el evento.")
 
-        val currentSaved = userDao.getEventosGuardadosIds(userId).toSet()
+        val currentSaved = obtenerEventosGuardadosIdsEnBaseDeDatos(userId).toSet()
         if (eventId in currentSaved) {
-            userDao.deleteEventoGuardado(userId, event.id)
+            eliminarEventoFavoritoEnBaseDeDatos(userId, event.id)
         } else {
-            userDao.insertEventoGuardado(EventoGuardadoEntity(usuarioId = userId, eventoId = event.id))
+            guardarEventoFavoritoEnBaseDeDatos(EventoGuardadoEntity(usuarioId = userId, eventoId = event.id))
         }
 
-        userDao.getEventosGuardadosIds(userId).toSet()
+        obtenerEventosGuardadosIdsEnBaseDeDatos(userId).toSet()
     }
 
     override suspend fun search(query: String, filter: String, userId: String): List<Event> = withContext(Dispatchers.IO) {
         val currentEvents = state.value.events
-        val saved = userDao.getEventosGuardadosIds(userId).toSet()
+        val saved = obtenerEventosGuardadosIdsEnBaseDeDatos(userId).toSet()
 
         val candidates = when (filter) {
             "★ Guardados" -> currentEvents.filter { it.id in saved }
@@ -232,5 +211,74 @@ class RoomEventRepository(
         state.value.events.filter {
             it.topic in topics && it.startsAt?.isAfter(Instant.now()) == true
         }
+    }
+
+    // --- Funciones de base de datos ---
+
+    private fun observarEstadoEnBaseDeDatos() = combine(
+        eventDao.observeEventos(),
+        venueDao.observeEstablecimientos(),
+        userDao.observeTodosEventosGuardados()
+    ) { eventosEntities, estEntities, guardadosEntities ->
+        val temasMap = userDao.getTodosTemas().associateBy { it.id }
+
+        val events = eventosEntities.map { entity ->
+            val topicName = entity.temaId?.let { temasMap[it]?.nombre } ?: "Comunidad"
+            entity.toDomain(topicName = topicName)
+        }
+
+        val establishments = estEntities.map { estEntity ->
+            val accesos = venueDao.getAccesosByEstablecimientoId(estEntity.id).map { it.toDomain() }
+            estEntity.toDomain(accessList = accesos)
+        }
+
+        val savedByUser = guardadosEntities
+            .groupBy({ it.usuarioId }, { it.eventoId })
+            .mapValues { it.value.toSet() }
+
+        EventStoreState(
+            events = events,
+            establishments = establishments,
+            savedByUser = savedByUser
+        )
+    }
+
+    private suspend fun obtenerTodosTemasEnBaseDeDatos(): List<TemaEntity> = userDao.getTodosTemas()
+
+    private suspend fun obtenerEstablecimientoPorIdEnBaseDeDatos(id: String): EstablecimientoEntity? =
+        venueDao.getEstablecimientoById(id)
+
+    private suspend fun guardarEstablecimientoEnBaseDeDatos(establecimiento: EstablecimientoEntity) {
+        venueDao.insertEstablecimiento(establecimiento)
+    }
+
+    private suspend fun obtenerAccesosPorEstablecimientoEnBaseDeDatos(
+        establecimientoId: String
+    ): List<AccesoEstablecimientoEntity> = venueDao.getAccesosByEstablecimientoId(establecimientoId)
+
+    private suspend fun guardarAccesoEnBaseDeDatos(acceso: AccesoEstablecimientoEntity) {
+        venueDao.insertAcceso(acceso)
+    }
+
+    private suspend fun obtenerEventoPorIdEnBaseDeDatos(eventId: String): EventoEntity? =
+        eventDao.getEventoById(eventId)
+
+    private suspend fun guardarEventoEnBaseDeDatos(evento: EventoEntity) {
+        eventDao.insertEvento(evento)
+    }
+
+    private suspend fun actualizarEventoEnBaseDeDatos(evento: EventoEntity) {
+        eventDao.updateEvento(evento)
+    }
+
+    private suspend fun obtenerEventosGuardadosIdsEnBaseDeDatos(userId: String): List<String> =
+        userDao.getEventosGuardadosIds(userId)
+
+    private suspend fun guardarEventoFavoritoEnBaseDeDatos(guardado: EventoGuardadoEntity) {
+        userDao.insertEventoGuardado(guardado)
+    }
+
+    private suspend fun eliminarEventoFavoritoEnBaseDeDatos(userId: String, eventId: String) {
+        userDao.deleteEventoGuardado(userId, eventId)
     }
 }
