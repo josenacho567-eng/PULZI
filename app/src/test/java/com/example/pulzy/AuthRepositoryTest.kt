@@ -12,9 +12,9 @@ class AuthRepositoryTest {
         val user = repo.register(" Ana@UMSA.BO ", "clave-segura", "Ana", "UMSA", setOf("Música"))
         assertEquals("ana@umsa.bo", user.correo)
         assertTrue(user.id.isNotBlank())
-        assertEquals(user.id, repo.currentUser?.id)
+        assertEquals(user.id, repo.currentUserValue?.id)
         repo.logout()
-        assertNull(repo.currentUser)
+        assertNull(repo.currentUserValue)
         assertEquals(user, repo.login("ana@umsa.bo", "clave-segura"))
     }
 
@@ -32,7 +32,7 @@ class AuthRepositoryTest {
         repo.logout()
         expectFailure("incorrectos") { repo.login("ana@umsa.bo", "otra-clave") }
         expectFailure("incorrectos") { repo.login("nadie@umsa.bo", "otra-clave") }
-        assertNull(repo.currentUser)
+        assertNull(repo.currentUserValue)
     }
 
     private suspend fun expectFailure(message: String, block: suspend () -> Unit) {

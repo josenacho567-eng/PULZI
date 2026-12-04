@@ -16,12 +16,12 @@ data class BookingStoreState(
 
 interface BookingRepository {
     val state: StateFlow<BookingStoreState>
-    fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida
-    fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida
-    fun respond(userId: String, planId: String, attending: Boolean): PlanSalida
-    fun reserve(actorId: String, planId: String): Reservation
-    fun cancel(actorId: String, reservationId: String): Reservation
-    fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation
+    suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida
+    suspend fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida
+    suspend fun respond(userId: String, planId: String, attending: Boolean): PlanSalida
+    suspend fun reserve(actorId: String, planId: String): Reservation
+    suspend fun cancel(actorId: String, reservationId: String): Reservation
+    suspend fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation
 }
 
 class InMemoryBookingRepository(
@@ -31,7 +31,7 @@ class InMemoryBookingRepository(
     private val mutable = MutableStateFlow(BookingStoreState())
     override val state: StateFlow<BookingStoreState> = mutable
 
-    override fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida {
+    override suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida {
         if (creatorId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un plan.")
         if (title.isBlank()) throw ExpectedFailure("Introduce un título para el plan.")
         if (events.state.value.events.none { it.id == eventId }) throw ExpectedFailure("No se encontró el evento.")
@@ -41,7 +41,7 @@ class InMemoryBookingRepository(
         return plan
     }
 
-    override fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida {
+    override suspend fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida {
         val plan = findPlan(planId)
         if (plan.creatorId != actorId) throw ExpectedFailure("Solo quien creó el plan puede invitar.")
         if (userId.isBlank()) throw ExpectedFailure("Introduce el ID del participante.")
@@ -51,7 +51,7 @@ class InMemoryBookingRepository(
         return updated
     }
 
-    override fun respond(userId: String, planId: String, attending: Boolean): PlanSalida {
+    override suspend fun respond(userId: String, planId: String, attending: Boolean): PlanSalida {
         val plan = findPlan(planId)
         if (userId !in plan.participants) throw ExpectedFailure("No tienes una invitación a este plan.")
         if (mutable.value.reservations.any { it.planId == planId && it.status != ReservationStatus.CANCELED }) {
@@ -63,7 +63,7 @@ class InMemoryBookingRepository(
         return updated
     }
 
-    override fun reserve(actorId: String, planId: String): Reservation {
+    override suspend fun reserve(actorId: String, planId: String): Reservation {
         val plan = findPlan(planId)
         if (plan.creatorId != actorId) throw ExpectedFailure("Solo quien creó el plan puede reservar.")
         val event = events.state.value.events.firstOrNull { it.id == plan.eventId }
@@ -93,7 +93,7 @@ class InMemoryBookingRepository(
         return reservation
     }
 
-    override fun cancel(actorId: String, reservationId: String): Reservation {
+    override suspend fun cancel(actorId: String, reservationId: String): Reservation {
         val reservation = mutable.value.reservations.firstOrNull { it.id == reservationId }
             ?: throw ExpectedFailure("No se encontró la reserva.")
         val plan = findPlan(reservation.planId)
@@ -107,7 +107,7 @@ class InMemoryBookingRepository(
         return updated
     }
 
-    override fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation {
+    override suspend fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation {
         val reservation = mutable.value.reservations.firstOrNull { it.id == reservationId }
             ?: throw ExpectedFailure("No se encontró la reserva.")
         if (reservation.status != ReservationStatus.PENDING || !reservation.expiresAt.after(now())) {

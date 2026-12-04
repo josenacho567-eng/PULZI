@@ -19,10 +19,13 @@ abstract class UserDao {
     @Query("SELECT * FROM usuarios WHERE id = :id")
     abstract suspend fun getUsuarioById(id: String): UsuarioEntity?
 
+    @Query("SELECT * FROM usuarios WHERE id = :id")
+    abstract fun observeUsuarioById(id: String): Flow<UsuarioEntity?>
+
     @Query("SELECT * FROM usuarios WHERE LOWER(correo) = LOWER(:correo)")
     abstract suspend fun getUsuarioByCorreo(correo: String): UsuarioEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     abstract suspend fun insertUsuario(usuario: UsuarioEntity)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -37,6 +40,9 @@ abstract class UserDao {
     @Query("SELECT * FROM verificaciones WHERE usuario_id = :usuarioId")
     abstract suspend fun getVerificacionByUsuarioId(usuarioId: String): VerificacionEntity?
 
+    @Query("SELECT * FROM verificaciones WHERE usuario_id = :usuarioId")
+    abstract fun observeVerificacionByUsuarioId(usuarioId: String): Flow<VerificacionEntity?>
+
     @Query("SELECT * FROM temas ORDER BY nombre ASC")
     abstract fun observeTemas(): Flow<List<TemaEntity>>
 
@@ -45,6 +51,9 @@ abstract class UserDao {
 
     @Query("SELECT t.nombre FROM temas t INNER JOIN usuario_temas ut ON t.id = ut.tema_id WHERE ut.usuario_id = :usuarioId")
     abstract suspend fun getTemasByUsuarioId(usuarioId: String): List<String>
+
+    @Query("SELECT t.nombre FROM temas t INNER JOIN usuario_temas ut ON t.id = ut.tema_id WHERE ut.usuario_id = :usuarioId")
+    abstract fun observeTemasByUsuarioId(usuarioId: String): Flow<List<String>>
 
     @Query("DELETE FROM usuario_temas WHERE usuario_id = :usuarioId")
     abstract suspend fun deleteTemasByUsuarioId(usuarioId: String)
@@ -72,6 +81,12 @@ abstract class UserDao {
 
     @Query("SELECT evento_id FROM eventos_guardados WHERE usuario_id = :usuarioId")
     abstract suspend fun getEventosGuardadosIds(usuarioId: String): List<String>
+
+    @Query("SELECT evento_id FROM eventos_guardados WHERE usuario_id = :usuarioId")
+    abstract fun observeEventosGuardadosIds(usuarioId: String): Flow<List<String>>
+
+    @Query("SELECT * FROM eventos_guardados")
+    abstract fun observeTodosEventosGuardados(): Flow<List<EventoGuardadoEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertEventoGuardado(guardado: EventoGuardadoEntity)

@@ -16,9 +16,9 @@ data class PaymentStoreState(
 
 interface PaymentRepository {
     val state: StateFlow<PaymentStoreState>
-    fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment
-    fun confirm(actorId: String, paymentId: String): PaymentReceipt
-    fun reject(actorId: String, paymentId: String): Payment
+    suspend fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment
+    suspend fun confirm(actorId: String, paymentId: String): PaymentReceipt
+    suspend fun reject(actorId: String, paymentId: String): Payment
 }
 
 class InMemoryPaymentRepository(
@@ -28,7 +28,7 @@ class InMemoryPaymentRepository(
     private val mutable = MutableStateFlow(PaymentStoreState())
     override val state: StateFlow<PaymentStoreState> = mutable
 
-    override fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment {
+    override suspend fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment {
         val reservation = bookings.state.value.reservations.firstOrNull { it.id == reservationId }
             ?: throw ExpectedFailure("No se encontró la reserva.")
         if (payerId !in reservation.participantIds) throw ExpectedFailure("No participas en esta reserva.")
@@ -50,7 +50,7 @@ class InMemoryPaymentRepository(
         return payment
     }
 
-    override fun confirm(actorId: String, paymentId: String): PaymentReceipt {
+    override suspend fun confirm(actorId: String, paymentId: String): PaymentReceipt {
         val payment = find(paymentId)
         if (payment.payerId != actorId) throw ExpectedFailure("No tienes permiso para confirmar este pago.")
         if (payment.status != PaymentStatus.REGISTERED) throw ExpectedFailure("Este pago ya fue resuelto.")
@@ -68,7 +68,7 @@ class InMemoryPaymentRepository(
         return receipt
     }
 
-    override fun reject(actorId: String, paymentId: String): Payment {
+    override suspend fun reject(actorId: String, paymentId: String): Payment {
         val payment = find(paymentId)
         if (payment.payerId != actorId) throw ExpectedFailure("No tienes permiso para rechazar este pago.")
         if (payment.status != PaymentStatus.REGISTERED) throw ExpectedFailure("Este pago ya fue resuelto.")

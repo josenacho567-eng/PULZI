@@ -18,15 +18,15 @@ data class EventStoreState(
 
 interface EventRepository {
     val state: StateFlow<EventStoreState>
-    fun createEstablishment(userId: String, name: String, location: String): Establishment
-    fun setAccess(actorId: String, establishmentId: String, userId: String, role: VenueRole, active: Boolean): Establishment
-    fun createEvent(actorId: String, title: String, topic: String, date: Date, location: String,
+    suspend fun createEstablishment(userId: String, name: String, location: String): Establishment
+    suspend fun setAccess(actorId: String, establishmentId: String, userId: String, role: VenueRole, active: Boolean): Establishment
+    suspend fun createEvent(actorId: String, title: String, topic: String, date: Date, location: String,
                     description: String, establishmentId: String?, capacity: Int, priceCents: Int, ubicacion: com.example.pulzy.model.UbicacionEvento? = null): Event
-    fun closeRegistration(actorId: String, eventId: String): Event
-    fun save(userId: String, eventId: String): Set<String>
-    fun search(query: String, filter: String, userId: String): List<Event>
-    fun recommended(topics: Set<String>): List<Event>
-    fun canManage(actorId: String, event: Event): Boolean
+    suspend fun closeRegistration(actorId: String, eventId: String): Event
+    suspend fun save(userId: String, eventId: String): Set<String>
+    suspend fun search(query: String, filter: String, userId: String): List<Event>
+    suspend fun recommended(topics: Set<String>): List<Event>
+    suspend fun canManage(actorId: String, event: Event): Boolean
 }
 
 class InMemoryEventRepository : EventRepository {
@@ -35,7 +35,7 @@ class InMemoryEventRepository : EventRepository {
     )
     override val state: StateFlow<EventStoreState> = mutable
 
-    override fun createEstablishment(userId: String, name: String, location: String): Establishment {
+    override suspend fun createEstablishment(userId: String, name: String, location: String): Establishment {
         if (userId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un establecimiento.")
         if (name.isBlank() || location.isBlank()) throw ExpectedFailure("Completa el nombre y lugar del establecimiento.")
         val venue = Establishment(UUID.randomUUID().toString(), name.trim(), location.trim(), userId)
@@ -43,7 +43,7 @@ class InMemoryEventRepository : EventRepository {
         return venue
     }
 
-    override fun setAccess(actorId: String, establishmentId: String, userId: String, role: VenueRole, active: Boolean): Establishment {
+    override suspend fun setAccess(actorId: String, establishmentId: String, userId: String, role: VenueRole, active: Boolean): Establishment {
         val venue = mutable.value.establishments.firstOrNull { it.id == establishmentId }
             ?: throw ExpectedFailure("No se encontró el establecimiento.")
         if (venue.creatorId != actorId && venue.access.none {
@@ -59,7 +59,7 @@ class InMemoryEventRepository : EventRepository {
         return updated
     }
 
-    override fun createEvent(actorId: String, title: String, topic: String, date: Date, location: String,
+    override suspend fun createEvent(actorId: String, title: String, topic: String, date: Date, location: String,
                              description: String, establishmentId: String?, capacity: Int, priceCents: Int, ubicacion: com.example.pulzy.model.UbicacionEvento?): Event {
         if (actorId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un evento.")
         if (title.isBlank() || topic.isBlank() || location.isBlank()) throw ExpectedFailure("Completa título, tema y lugar.")
@@ -82,7 +82,7 @@ class InMemoryEventRepository : EventRepository {
         return event
     }
 
-    override fun canManage(actorId: String, event: Event): Boolean {
+    override suspend fun canManage(actorId: String, event: Event): Boolean {
         if (actorId.isBlank()) return false
         if (event.creatorId == actorId) return true
         val venue = mutable.value.establishments.firstOrNull { it.id == event.venueId } ?: return false
@@ -90,7 +90,7 @@ class InMemoryEventRepository : EventRepository {
             (it.role == VenueRole.ADMIN || it.role == VenueRole.MANAGER) }
     }
 
-    override fun closeRegistration(actorId: String, eventId: String): Event {
+    override suspend fun closeRegistration(actorId: String, eventId: String): Event {
         val event = mutable.value.events.firstOrNull { it.id == eventId } ?: throw ExpectedFailure("No se encontró el evento.")
         if (!canManage(actorId, event)) throw ExpectedFailure("No tienes permiso para gestionar este evento.")
         val closed = event.copy(registrationClosed = true)
@@ -98,7 +98,7 @@ class InMemoryEventRepository : EventRepository {
         return closed
     }
 
-    override fun save(userId: String, eventId: String): Set<String> {
+    override suspend fun save(userId: String, eventId: String): Set<String> {
         if (userId.isBlank()) throw ExpectedFailure("Inicia sesión para guardar eventos.")
         if (mutable.value.events.none { it.id == eventId }) throw ExpectedFailure("No se encontró el evento.")
         val current = mutable.value.savedByUser[userId].orEmpty()
@@ -107,7 +107,7 @@ class InMemoryEventRepository : EventRepository {
         return updated
     }
 
-    override fun search(query: String, filter: String, userId: String): List<Event> {
+    override suspend fun search(query: String, filter: String, userId: String): List<Event> {
         val saved = mutable.value.savedByUser[userId].orEmpty()
         val candidates = when (filter) {
             "★ Guardados" -> mutable.value.events.filter { it.id in saved }
@@ -121,6 +121,6 @@ class InMemoryEventRepository : EventRepository {
         }
     }
 
-    override fun recommended(topics: Set<String>): List<Event> =
+    override suspend fun recommended(topics: Set<String>): List<Event> =
         mutable.value.events.filter { it.topic in topics && it.startsAt?.isAfter(java.time.Instant.now()) == true }
 }

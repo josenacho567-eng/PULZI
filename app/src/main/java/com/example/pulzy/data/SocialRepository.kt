@@ -17,15 +17,15 @@ data class SocialStoreState(
 
 interface SocialRepository {
     val state: StateFlow<SocialStoreState>
-    fun createGroup(actorId: String, name: String): SocialGroup
-    fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite
-    fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite
-    fun requestConnection(actorId: String, recipientId: String): Connection
-    fun acceptConnection(actorId: String, connectionId: String): Connection
-    fun blockConnection(actorId: String, connectionId: String): Connection
-    fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage
-    fun postMoment(actorId: String, text: String): Moment
-    fun comment(actorId: String, momentId: String, text: String): MomentComment
+    suspend fun createGroup(actorId: String, name: String): SocialGroup
+    suspend fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite
+    suspend fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite
+    suspend fun requestConnection(actorId: String, recipientId: String): Connection
+    suspend fun acceptConnection(actorId: String, connectionId: String): Connection
+    suspend fun blockConnection(actorId: String, connectionId: String): Connection
+    suspend fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage
+    suspend fun postMoment(actorId: String, text: String): Moment
+    suspend fun comment(actorId: String, momentId: String, text: String): MomentComment
     fun myGroups(userId: String): List<SocialGroup>
     fun myInvitations(userId: String): List<GroupInvite>
     fun myConnections(userId: String): List<Connection>
@@ -33,16 +33,16 @@ interface SocialRepository {
 }
 
 class InMemorySocialRepository(
-    private val userExists: (String) -> Boolean,
+    private val userExists: suspend (String) -> Boolean,
     private val now: () -> Date = { Date() }
 ) : SocialRepository {
     private val mutable = MutableStateFlow(SocialStoreState())
     override val state: StateFlow<SocialStoreState> = mutable
-    private fun requireUser(id: String) {
+    private suspend fun requireUser(id: String) {
         if (id.isBlank() || !userExists(id)) throw ExpectedFailure("No se encontró el usuario.")
     }
 
-    override fun createGroup(actorId: String, name: String): SocialGroup {
+    override suspend fun createGroup(actorId: String, name: String): SocialGroup {
         requireUser(actorId)
         if (name.isBlank()) throw ExpectedFailure("Introduce un nombre para el grupo.")
         val group = SocialGroup(UUID.randomUUID().toString(), name.trim(), actorId, setOf(actorId))
@@ -50,7 +50,7 @@ class InMemorySocialRepository(
         return group
     }
 
-    override fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite {
+    override suspend fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite {
         requireUser(recipientId)
         val group = mutable.value.groups.firstOrNull { it.id == groupId }
             ?: throw ExpectedFailure("No se encontró el grupo.")
@@ -64,7 +64,7 @@ class InMemorySocialRepository(
         return invite
     }
 
-    override fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite {
+    override suspend fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite {
         val invite = mutable.value.invitations.firstOrNull { it.id == inviteId }
             ?: throw ExpectedFailure("No se encontró la invitación.")
         if (invite.recipientId != actorId) throw ExpectedFailure("No puedes responder esta invitación.")
@@ -80,7 +80,7 @@ class InMemorySocialRepository(
         return updated
     }
 
-    override fun requestConnection(actorId: String, recipientId: String): Connection {
+    override suspend fun requestConnection(actorId: String, recipientId: String): Connection {
         requireUser(actorId)
         requireUser(recipientId)
         if (actorId == recipientId) throw ExpectedFailure("No puedes conectarte contigo mismo.")
@@ -92,7 +92,7 @@ class InMemorySocialRepository(
         return connection
     }
 
-    override fun acceptConnection(actorId: String, connectionId: String): Connection {
+    override suspend fun acceptConnection(actorId: String, connectionId: String): Connection {
         val connection = findConnection(connectionId)
         if (connection.recipientId != actorId) throw ExpectedFailure("Solo el destinatario puede aceptar.")
         if (connection.status != ConnectionStatus.PENDING) throw ExpectedFailure("La conexión no está pendiente.")
@@ -101,7 +101,7 @@ class InMemorySocialRepository(
         return accepted
     }
 
-    override fun blockConnection(actorId: String, connectionId: String): Connection {
+    override suspend fun blockConnection(actorId: String, connectionId: String): Connection {
         val connection = findConnection(connectionId)
         if (actorId != connection.requesterId && actorId != connection.recipientId) {
             throw ExpectedFailure("No perteneces a esta conexión.")
@@ -112,7 +112,7 @@ class InMemorySocialRepository(
         return blocked
     }
 
-    override fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage {
+    override suspend fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage {
         val connection = findConnection(connectionId)
         if (actorId != connection.requesterId && actorId != connection.recipientId) {
             throw ExpectedFailure("No perteneces a esta conexión.")
@@ -126,7 +126,7 @@ class InMemorySocialRepository(
         return message
     }
 
-    override fun postMoment(actorId: String, text: String): Moment {
+    override suspend fun postMoment(actorId: String, text: String): Moment {
         requireUser(actorId)
         if (text.isBlank()) throw ExpectedFailure("Escribe algo para publicar el momento.")
         val moment = Moment(UUID.randomUUID().toString(), actorId, text.trim(), now())
@@ -134,7 +134,7 @@ class InMemorySocialRepository(
         return moment
     }
 
-    override fun comment(actorId: String, momentId: String, text: String): MomentComment {
+    override suspend fun comment(actorId: String, momentId: String, text: String): MomentComment {
         requireUser(actorId)
         if (mutable.value.moments.none { it.id == momentId }) throw ExpectedFailure("No se encontró el momento.")
         if (text.isBlank()) throw ExpectedFailure("Escribe un comentario.")

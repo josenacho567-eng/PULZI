@@ -3,16 +3,17 @@ package com.example.pulzy
 import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.InMemoryEventRepository
 import com.example.pulzy.model.VenueRole
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Date
 
 class EventRepositoryTest {
     private fun future() = Date(System.currentTimeMillis() + 86_400_000L)
-    private fun create(repo: InMemoryEventRepository, actor: String, venueId: String?, capacity: Int = 20, price: Int = 0) =
+    private suspend fun create(repo: InMemoryEventRepository, actor: String, venueId: String?, capacity: Int = 20, price: Int = 0) =
         repo.createEvent(actor, "Concierto", "Música", future(), "La Paz", "En vivo", venueId, capacity, price)
 
-    @Test fun creatorAndActiveVenueAccessCanManage() {
+    @Test fun creatorAndActiveVenueAccessCanManage() = runBlocking {
         val repo = InMemoryEventRepository()
         val venue = repo.createEstablishment("owner", "Teatro", "Centro")
         expectFailure { create(repo, "outsider", venue.id) }
@@ -34,7 +35,7 @@ class EventRepositoryTest {
         expectFailure { repo.closeRegistration("outsider", event.id) }
     }
 
-    @Test fun rejectsInvalidEventAndKeepsUniqueIds() {
+    @Test fun rejectsInvalidEventAndKeepsUniqueIds() = runBlocking {
         val repo = InMemoryEventRepository()
         val a = create(repo, "u", null)
         val b = create(repo, "u", null)
@@ -46,7 +47,7 @@ class EventRepositoryTest {
         }
     }
 
-    @Test fun searchAndSavedEventsArePerUser() {
+    @Test fun searchAndSavedEventsArePerUser() = runBlocking {
         val repo = InMemoryEventRepository()
         val event = create(repo, "u", null)
         assertTrue(repo.search("concierto", "Música", "u").any { it.id == event.id })
@@ -58,7 +59,7 @@ class EventRepositoryTest {
         assertTrue(repo.search("", "★ Guardados", "u").isEmpty())
     }
 
-    private fun expectFailure(block: () -> Unit) {
+    private suspend fun expectFailure(block: suspend () -> Unit) {
         try { block(); fail("Se esperaba rechazo") } catch (_: ExpectedFailure) {}
     }
 }
