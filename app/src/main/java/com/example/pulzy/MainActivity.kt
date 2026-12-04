@@ -31,6 +31,9 @@ import com.example.pulzy.model.UbicacionEvento
 import com.example.pulzy.ui.*
 import com.example.pulzy.ui.evento.CrearEventoFormState
 import com.example.pulzy.ui.evento.CrearEventoRoute
+import com.example.pulzy.ui.pagos.PagosViewModel
+import com.example.pulzy.ui.reservas.ReservasViewModel
+import com.example.pulzy.ui.social.SocialViewModel
 import com.example.pulzy.ui.theme.*
 import com.example.pulzy.ui.ubicacion.UbicacionEventoViewModel
 import com.example.pulzy.ui.weather.WeatherUiState
@@ -76,7 +79,10 @@ fun PulziApp(
     initialDestination: PulziDestination = PulziDestination.Login,
     ubicacionViewModel: UbicacionEventoViewModel? = null,
     weatherViewModel: WeatherViewModel? = null,
-    appViewModel: AppViewModel = viewModel()
+    appViewModel: AppViewModel = viewModel(),
+    reservasViewModel: ReservasViewModel = viewModel(),
+    pagosViewModel: PagosViewModel = viewModel(),
+    socialViewModel: SocialViewModel = viewModel()
 ) {
     val weatherUiState by weatherViewModel?.uiState?.collectAsState()
         ?: remember { mutableStateOf(WeatherUiState()) }
@@ -88,9 +94,9 @@ fun PulziApp(
     var formCrearEvento by remember { mutableStateOf(CrearEventoFormState()) }
     val state by appViewModel.state.collectAsState()
     val eventStore by appViewModel.eventStore.collectAsState()
-    val bookingStore by appViewModel.bookingStore.collectAsState()
-    val paymentStore by appViewModel.paymentStore.collectAsState()
-    val socialStore by appViewModel.socialStore.collectAsState()
+    val reservasUiState by reservasViewModel.uiState.collectAsState()
+    val pagosUiState by pagosViewModel.uiState.collectAsState()
+    val socialUiState by socialViewModel.uiState.collectAsState()
     val usuario = state.usuario ?: remember { PerfilCuenta() }
     val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
 
@@ -224,46 +230,72 @@ fun PulziApp(
                     "Planes" -> PlansScreen(
                         userId = usuario.id,
                         events = eventStore.events,
-                        plans = bookingStore.plans,
-                        reservations = bookingStore.reservations,
-                        payments = paymentStore.payments,
-                        receipts = paymentStore.receipts,
-                        onRegisterPayment = appViewModel::registerPayment,
-                        onConfirmPayment = appViewModel::confirmPayment,
-                        onRejectPayment = appViewModel::rejectPayment,
-                        onCreatePlan = appViewModel::createPlan,
-                        onAddParticipant = appViewModel::addParticipant,
-                        onRespond = appViewModel::respondToPlan,
-                        onReserve = appViewModel::reserve,
-                        onCancel = appViewModel::cancelReservation,
-                        error = state.error,
+                        plans = reservasUiState.planes,
+                        reservations = reservasUiState.reservas,
+                        payments = pagosUiState.pagos,
+                        receipts = pagosUiState.comprobantes,
+                        onRegisterPayment = { reservationId, reference, amountText ->
+                            reservasViewModel.limpiarError()
+                            pagosViewModel.registrarPago(reservationId, reference, amountText)
+                        },
+                        onConfirmPayment = { paymentId ->
+                            reservasViewModel.limpiarError()
+                            pagosViewModel.confirmarPago(paymentId)
+                        },
+                        onRejectPayment = { paymentId ->
+                            reservasViewModel.limpiarError()
+                            pagosViewModel.rechazarPago(paymentId)
+                        },
+                        onCreatePlan = { eventId, title ->
+                            pagosViewModel.limpiarError()
+                            reservasViewModel.crearPlan(eventId, title)
+                        },
+                        onAddParticipant = { planId, participantId ->
+                            pagosViewModel.limpiarError()
+                            reservasViewModel.agregarParticipante(planId, participantId)
+                        },
+                        onRespond = { planId, attending ->
+                            pagosViewModel.limpiarError()
+                            reservasViewModel.responderPlan(planId, attending)
+                        },
+                        onReserve = { planId ->
+                            pagosViewModel.limpiarError()
+                            reservasViewModel.reservar(planId)
+                        },
+                        onCancel = { reservationId ->
+                            pagosViewModel.limpiarError()
+                            reservasViewModel.cancelarReserva(reservationId)
+                        },
+                        error = reservasUiState.error ?: pagosUiState.error,
                         modifier = Modifier.padding(padding)
                     )
                     "Grupos" -> SocialScreen(
                         onOpenPlans = { selectedTab = "Planes" },
                         userId = usuario.id,
-                        groups = appViewModel.myGroups(usuario.id),
-                        invitations = appViewModel.myInvitations(usuario.id),
-                        connections = appViewModel.myConnections(usuario.id),
-                        moments = socialStore.moments,
-                        comments = socialStore.comments,
-                        messagesFor = { appViewModel.conversation(usuario.id, it) },
-                        onCreateGroup = appViewModel::createGroup,
-                        onInvite = appViewModel::inviteToGroup,
-                        onRespondInvite = appViewModel::respondToInvite,
-                        onRequestConnection = appViewModel::requestConnection,
-                        onAcceptConnection = appViewModel::acceptConnection,
-                        onBlockConnection = appViewModel::blockConnection,
-                        onSendMessage = appViewModel::sendMessage,
-                        onPostMoment = appViewModel::postMoment,
-                        onComment = appViewModel::comment,
-                        error = state.error,
+                        groups = socialUiState.grupos,
+                        invitations = socialUiState.invitaciones,
+                        connections = socialUiState.conexiones,
+                        moments = socialUiState.momentos,
+                        comments = socialUiState.comentarios,
+                        messagesFor = { connectionId ->
+                            socialUiState.mensajesPorConexion[connectionId].orEmpty()
+                        },
+                        onCreateGroup = socialViewModel::crearGrupo,
+                        onInvite = socialViewModel::invitarAGrupo,
+                        onRespondInvite = socialViewModel::responderInvitacion,
+                        onRequestConnection = socialViewModel::solicitarConexion,
+                        onAcceptConnection = socialViewModel::aceptarConexion,
+                        onBlockConnection = socialViewModel::bloquearConexion,
+                        onSendMessage = socialViewModel::enviarMensaje,
+                        onPostMoment = socialViewModel::publicarMomento,
+                        onComment = socialViewModel::comentarMomento,
+                        error = socialUiState.error,
                         modifier = Modifier.padding(padding)
                     )
                     "Perfil" -> ProfileScreen(
                         usuario = usuario.copy(eventosGuardados = savedEventIds),
-                        groupCount = socialStore.groups.count { usuario.id in it.memberIds },
-                        planCount = bookingStore.plans.count { usuario.id in it.participants },
+                        groupCount = socialUiState.grupos.size,
+                        planCount = reservasUiState.planes.size,
                         onUpdateLikedTopics = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, usuario.fotoUri, it) },
                         onPhotoSelected = { appViewModel.updateProfile(usuario.nombre, usuario.universidad, it, usuario.temas) },
                         onUpdateProfile = { nombre, universidad ->

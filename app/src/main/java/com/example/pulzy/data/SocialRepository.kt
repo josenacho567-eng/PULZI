@@ -1,8 +1,10 @@
 package com.example.pulzy.data
 
 import com.example.pulzy.model.*
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import java.util.Date
 import java.util.UUID
 
@@ -15,32 +17,79 @@ data class SocialStoreState(
     val comments: List<MomentComment> = emptyList()
 )
 
-interface SocialRepository {
-    val state: StateFlow<SocialStoreState>
+interface GroupRepository {
+    fun observarGruposDelUsuario(userId: String): Flow<List<SocialGroup>>
+    fun observarInvitacionesDelUsuario(userId: String): Flow<List<GroupInvite>>
     suspend fun createGroup(actorId: String, name: String): SocialGroup
     suspend fun invite(actorId: String, groupId: String, recipientId: String): GroupInvite
     suspend fun respondInvite(actorId: String, inviteId: String, accept: Boolean): GroupInvite
+}
+
+interface ConnectionChatRepository {
+    fun observarConexionesDelUsuario(userId: String): Flow<List<Connection>>
+    fun observarMensajesDelUsuario(userId: String): Flow<Map<String, List<ChatMessage>>>
+    fun observarConversacion(userId: String, connectionId: String): Flow<List<ChatMessage>>
     suspend fun requestConnection(actorId: String, recipientId: String): Connection
     suspend fun acceptConnection(actorId: String, connectionId: String): Connection
     suspend fun blockConnection(actorId: String, connectionId: String): Connection
     suspend fun sendMessage(actorId: String, connectionId: String, text: String): ChatMessage
+}
+
+interface MomentRepository {
+    fun observarMomentos(): Flow<List<Moment>>
+    fun observarComentarios(): Flow<List<MomentComment>>
     suspend fun postMoment(actorId: String, text: String): Moment
     suspend fun comment(actorId: String, momentId: String, text: String): MomentComment
-    fun myGroups(userId: String): List<SocialGroup>
-    fun myInvitations(userId: String): List<GroupInvite>
-    fun myConnections(userId: String): List<Connection>
-    fun conversation(userId: String, connectionId: String): List<ChatMessage>
 }
+
+interface SocialRepository : GroupRepository, ConnectionChatRepository, MomentRepository
 
 class InMemorySocialRepository(
     private val userExists: suspend (String) -> Boolean,
     private val now: () -> Date = { Date() }
 ) : SocialRepository {
     private val mutable = MutableStateFlow(SocialStoreState())
-    override val state: StateFlow<SocialStoreState> = mutable
+    val state: StateFlow<SocialStoreState> = mutable
+
     private suspend fun requireUser(id: String) {
         if (id.isBlank() || !userExists(id)) throw ExpectedFailure("No se encontró el usuario.")
     }
+
+    override fun observarGruposDelUsuario(userId: String): Flow<List<SocialGroup>> =
+        mutable.map { store -> store.groups.filter { userId in it.memberIds } }
+
+    override fun observarInvitacionesDelUsuario(userId: String): Flow<List<GroupInvite>> =
+        mutable.map { store -> store.invitations.filter { it.recipientId == userId } }
+
+    override fun observarConexionesDelUsuario(userId: String): Flow<List<Connection>> =
+        mutable.map { store -> store.connections.filter { userId == it.requesterId || userId == it.recipientId } }
+
+    override fun observarMensajesDelUsuario(userId: String): Flow<Map<String, List<ChatMessage>>> =
+        mutable.map { store ->
+            val allowedConnections = store.connections
+                .filter { userId == it.requesterId || userId == it.recipientId }
+                .map { it.id }
+                .toSet()
+            store.messages
+                .filter { it.connectionId in allowedConnections }
+                .groupBy { it.connectionId }
+        }
+
+    override fun observarConversacion(userId: String, connectionId: String): Flow<List<ChatMessage>> =
+        mutable.map { store ->
+            val connection = store.connections.firstOrNull { it.id == connectionId }
+            if (connection == null || (userId != connection.requesterId && userId != connection.recipientId)) {
+                emptyList()
+            } else {
+                store.messages.filter { it.connectionId == connectionId }
+            }
+        }
+
+    override fun observarMomentos(): Flow<List<Moment>> =
+        mutable.map { it.moments }
+
+    override fun observarComentarios(): Flow<List<MomentComment>> =
+        mutable.map { it.comments }
 
     override suspend fun createGroup(actorId: String, name: String): SocialGroup {
         requireUser(actorId)
@@ -143,12 +192,12 @@ class InMemorySocialRepository(
         return comment
     }
 
-    override fun myGroups(userId: String) = mutable.value.groups.filter { userId in it.memberIds }
-    override fun myInvitations(userId: String) = mutable.value.invitations.filter { it.recipientId == userId }
-    override fun myConnections(userId: String) = mutable.value.connections.filter {
+    fun myGroups(userId: String) = mutable.value.groups.filter { userId in it.memberIds }
+    fun myInvitations(userId: String) = mutable.value.invitations.filter { it.recipientId == userId }
+    fun myConnections(userId: String) = mutable.value.connections.filter {
         userId == it.requesterId || userId == it.recipientId
     }
-    override fun conversation(userId: String, connectionId: String): List<ChatMessage> {
+    fun conversation(userId: String, connectionId: String): List<ChatMessage> {
         val connection = findConnection(connectionId)
         if (userId != connection.requesterId && userId != connection.recipientId) {
             throw ExpectedFailure("No perteneces a esta conversación.")

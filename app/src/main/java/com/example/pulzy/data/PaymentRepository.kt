@@ -4,8 +4,10 @@ import com.example.pulzy.model.Payment
 import com.example.pulzy.model.PaymentReceipt
 import com.example.pulzy.model.PaymentStatus
 import com.example.pulzy.model.ReservationStatus
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import java.util.Date
 import java.util.UUID
 
@@ -14,19 +16,34 @@ data class PaymentStoreState(
     val receipts: List<PaymentReceipt> = emptyList()
 )
 
-interface PaymentRepository {
-    val state: StateFlow<PaymentStoreState>
+interface PaymentQueryRepository {
+    fun observarPagosDelUsuario(userId: String): Flow<List<Payment>>
+    fun observarComprobantesDelUsuario(userId: String): Flow<List<PaymentReceipt>>
+}
+
+interface PaymentCommandRepository {
     suspend fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment
     suspend fun confirm(actorId: String, paymentId: String): PaymentReceipt
     suspend fun reject(actorId: String, paymentId: String): Payment
 }
 
+interface PaymentRepository : PaymentQueryRepository, PaymentCommandRepository
+
 class InMemoryPaymentRepository(
-    private val bookings: BookingRepository,
+    private val bookings: InMemoryBookingRepository,
     private val now: () -> Date = { Date() }
 ) : PaymentRepository {
     private val mutable = MutableStateFlow(PaymentStoreState())
-    override val state: StateFlow<PaymentStoreState> = mutable
+    val state: StateFlow<PaymentStoreState> = mutable
+
+    override fun observarPagosDelUsuario(userId: String): Flow<List<Payment>> =
+        mutable.map { store -> store.payments.filter { it.payerId == userId } }
+
+    override fun observarComprobantesDelUsuario(userId: String): Flow<List<PaymentReceipt>> =
+        mutable.map { store ->
+            val userPaymentIds = store.payments.filter { it.payerId == userId }.map { it.id }.toSet()
+            store.receipts.filter { it.paymentId in userPaymentIds }
+        }
 
     override suspend fun register(payerId: String, reservationId: String, reference: String, amountCents: Int): Payment {
         val reservation = bookings.state.value.reservations.firstOrNull { it.id == reservationId }

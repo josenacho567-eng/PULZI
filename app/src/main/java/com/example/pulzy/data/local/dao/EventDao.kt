@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 import com.example.pulzy.data.local.entities.EventoEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -18,6 +19,9 @@ interface EventDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertEvento(evento: EventoEntity)
+
+    @Update
+    suspend fun updateEvento(evento: EventoEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertEventos(eventos: List<EventoEntity>)

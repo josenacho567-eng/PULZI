@@ -4,8 +4,10 @@ import com.example.pulzy.model.Attendance
 import com.example.pulzy.model.PlanSalida
 import com.example.pulzy.model.Reservation
 import com.example.pulzy.model.ReservationStatus
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
 import java.util.Date
 import java.util.UUID
 
@@ -14,22 +16,40 @@ data class BookingStoreState(
     val reservations: List<Reservation> = emptyList()
 )
 
-interface BookingRepository {
-    val state: StateFlow<BookingStoreState>
+interface PlanRepository {
+    fun observarPlanesDelUsuario(userId: String): Flow<List<PlanSalida>>
     suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida
     suspend fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida
     suspend fun respond(userId: String, planId: String, attending: Boolean): PlanSalida
+}
+
+interface ReservationRepository {
+    fun observarReservasDelUsuario(userId: String): Flow<List<Reservation>>
     suspend fun reserve(actorId: String, planId: String): Reservation
     suspend fun cancel(actorId: String, reservationId: String): Reservation
     suspend fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation
 }
+
+interface BookingRepository : PlanRepository, ReservationRepository
 
 class InMemoryBookingRepository(
     private val events: EventRepository,
     private val now: () -> Date = { Date() }
 ) : BookingRepository {
     private val mutable = MutableStateFlow(BookingStoreState())
-    override val state: StateFlow<BookingStoreState> = mutable
+    val state: StateFlow<BookingStoreState> = mutable
+
+    override fun observarPlanesDelUsuario(userId: String): Flow<List<PlanSalida>> =
+        mutable.map { store -> store.plans.filter { it.creatorId == userId || userId in it.participants } }
+
+    override fun observarReservasDelUsuario(userId: String): Flow<List<Reservation>> =
+        mutable.map { store ->
+            val userPlanIds = store.plans
+                .filter { it.creatorId == userId || userId in it.participants }
+                .map { it.id }
+                .toSet()
+            store.reservations.filter { it.planId in userPlanIds || userId in it.participantIds }
+        }
 
     override suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida {
         if (creatorId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un plan.")
