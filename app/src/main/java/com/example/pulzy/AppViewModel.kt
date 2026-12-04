@@ -4,24 +4,11 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.pulzy.data.AuthRepository
-import com.example.pulzy.data.BookingRepository
 import com.example.pulzy.data.EventRepository
 import com.example.pulzy.data.ExpectedFailure
-import com.example.pulzy.data.InMemoryBookingRepository
-import com.example.pulzy.data.InMemoryPaymentRepository
-import com.example.pulzy.data.InMemorySocialRepository
-import com.example.pulzy.data.PaymentRepository
-import com.example.pulzy.data.SocialRepository
-import com.example.pulzy.data.local.PulziDatabase
-import com.example.pulzy.data.local.SessionDataStore
-import com.example.pulzy.data.repository.RoomAuthRepository
-import com.example.pulzy.data.repository.RoomEventRepository
-import com.example.pulzy.model.ChatMessage
-import com.example.pulzy.model.Connection
+import com.example.pulzy.di.DatabaseContainer
 import com.example.pulzy.model.Event
-import com.example.pulzy.model.GroupInvite
 import com.example.pulzy.model.PerfilCuenta
-import com.example.pulzy.model.SocialGroup
 import com.example.pulzy.model.VenueRole
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,24 +26,11 @@ data class AppUiState(
 
 class AppViewModel @JvmOverloads constructor(
     application: Application,
-    private val auth: AuthRepository = RoomAuthRepository(
-        PulziDatabase.getInstance(application).userDao(),
-        SessionDataStore(application)
-    ),
-    private val events: EventRepository = RoomEventRepository(
-        PulziDatabase.getInstance(application).eventDao(),
-        PulziDatabase.getInstance(application).venueDao(),
-        PulziDatabase.getInstance(application).userDao()
-    ),
-    private val bookings: BookingRepository = InMemoryBookingRepository(events),
-    private val payments: PaymentRepository = InMemoryPaymentRepository(bookings),
-    private val social: SocialRepository = InMemorySocialRepository({ auth.findUserById(it) != null })
+    private val auth: AuthRepository = DatabaseContainer.authRepository(application),
+    private val events: EventRepository = DatabaseContainer.eventRepository(application)
 ) : AndroidViewModel(application) {
 
     val eventStore = events.state
-    val bookingStore = bookings.state
-    val paymentStore = payments.state
-    val socialStore = social.state
 
     private val mutableState = MutableStateFlow(AppUiState())
     val state = mutableState.asStateFlow()
@@ -209,99 +183,6 @@ class AppViewModel @JvmOverloads constructor(
     fun closeEvent(eventId: String) {
         val userId = mutableState.value.usuario?.id ?: return
         changeEvent { events.closeRegistration(userId, eventId) }
-    }
-
-    fun createPlan(eventId: String, title: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { bookings.createPlan(userId, eventId, title) }
-    }
-
-    fun addParticipant(planId: String, userId: String) {
-        val actorId = mutableState.value.usuario?.id ?: return
-        changeEvent { bookings.addParticipant(actorId, planId, userId) }
-    }
-
-    fun respondToPlan(planId: String, attending: Boolean) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { bookings.respond(userId, planId, attending) }
-    }
-
-    fun reserve(planId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { bookings.reserve(userId, planId) }
-    }
-
-    fun cancelReservation(reservationId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { bookings.cancel(userId, reservationId) }
-    }
-
-    fun registerPayment(reservationId: String, reference: String, amountText: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent {
-            val amount = amountText.toIntOrNull() ?: throw ExpectedFailure("Introduce un importe entero en centavos.")
-            payments.register(userId, reservationId, reference, amount)
-        }
-    }
-
-    fun confirmPayment(paymentId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { payments.confirm(userId, paymentId) }
-    }
-
-    fun rejectPayment(paymentId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { payments.reject(userId, paymentId) }
-    }
-
-    fun myGroups(userId: String): List<SocialGroup> = social.myGroups(userId)
-    fun myInvitations(userId: String): List<GroupInvite> = social.myInvitations(userId)
-    fun myConnections(userId: String): List<Connection> = social.myConnections(userId)
-    fun conversation(userId: String, connectionId: String): List<ChatMessage> = social.conversation(userId, connectionId)
-
-    fun createGroup(name: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.createGroup(userId, name) }
-    }
-
-    fun inviteToGroup(groupId: String, recipientId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.invite(userId, groupId, recipientId) }
-    }
-
-    fun respondToInvite(inviteId: String, accept: Boolean) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.respondInvite(userId, inviteId, accept) }
-    }
-
-    fun requestConnection(recipientId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.requestConnection(userId, recipientId) }
-    }
-
-    fun acceptConnection(connectionId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.acceptConnection(userId, connectionId) }
-    }
-
-    fun blockConnection(connectionId: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.blockConnection(userId, connectionId) }
-    }
-
-    fun sendMessage(connectionId: String, text: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.sendMessage(userId, connectionId, text) }
-    }
-
-    fun postMoment(text: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.postMoment(userId, text) }
-    }
-
-    fun comment(momentId: String, text: String) {
-        val userId = mutableState.value.usuario?.id ?: return
-        changeEvent { social.comment(userId, momentId, text) }
     }
 
     private fun changeEvent(action: suspend () -> Unit) {

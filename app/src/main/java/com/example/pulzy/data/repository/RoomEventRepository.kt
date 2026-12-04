@@ -193,7 +193,7 @@ class RoomEventRepository(
         if (!canManage(actorId, domainEvent)) throw ExpectedFailure("No tienes permiso para gestionar este evento.")
 
         val closedEntity = eventEntity.copy(inscripcionCerrada = true)
-        eventDao.insertEvento(closedEntity)
+        eventDao.updateEvento(closedEntity)
         closedEntity.toDomain(topicName = topicName)
     }
 

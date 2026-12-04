@@ -6,12 +6,15 @@ import com.example.pulzy.data.local.entities.ComprobanteEntity
 import com.example.pulzy.data.local.entities.ConexionEntity
 import com.example.pulzy.data.local.entities.EstablecimientoEntity
 import com.example.pulzy.data.local.entities.EventoEntity
+import com.example.pulzy.data.local.entities.GrupoConMiembros
 import com.example.pulzy.data.local.entities.GrupoEntity
 import com.example.pulzy.data.local.entities.InvitacionGrupoEntity
 import com.example.pulzy.data.local.entities.MensajeEntity
 import com.example.pulzy.data.local.entities.MomentoEntity
 import com.example.pulzy.data.local.entities.PagoEntity
+import com.example.pulzy.data.local.entities.PlanConParticipantes
 import com.example.pulzy.data.local.entities.PlanEntity
+import com.example.pulzy.data.local.entities.ReservaConParticipantes
 import com.example.pulzy.data.local.entities.ReservaEntity
 import com.example.pulzy.data.local.entities.UsuarioEntity
 import com.example.pulzy.model.Attendance
@@ -359,5 +362,23 @@ fun MomentComment.toEntity(): ComentarioEntity {
         autorId = authorId,
         texto = text,
         creadoEnMillis = createdAt.time
+    )
+}
+
+fun PlanConParticipantes.toDomain(): PlanSalida {
+    return plan.toDomain(
+        participantesMap = participantes.associate { it.usuarioId to it.asistencia }
+    )
+}
+
+fun ReservaConParticipantes.toDomain(): Reservation {
+    return reserva.toDomain(
+        participantIds = participantes.map { it.usuarioId }.toSet()
+    )
+}
+
+fun GrupoConMiembros.toDomain(): SocialGroup {
+    return grupo.toDomain(
+        memberIds = miembros.map { it.usuarioId }.toSet()
     )
 }

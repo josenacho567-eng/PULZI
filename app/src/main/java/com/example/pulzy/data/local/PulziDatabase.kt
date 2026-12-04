@@ -5,6 +5,7 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.pulzy.data.local.dao.BookingDao
 import com.example.pulzy.data.local.dao.EventDao
@@ -39,6 +40,8 @@ import com.example.pulzy.model.DemoEvents
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Database(
     entities = [
@@ -77,6 +80,16 @@ abstract class PulziDatabase : RoomDatabase() {
     abstract fun bookingDao(): BookingDao
     abstract fun paymentDao(): PaymentDao
     abstract fun socialDao(): SocialDao
+
+    private val transaccionMutex = Mutex()
+
+    suspend fun <T> ejecutarEnTransaccion(bloque: suspend () -> T): T {
+        return transaccionMutex.withLock {
+            withTransaction {
+                bloque()
+            }
+        }
+    }
 
     companion object {
         @Volatile

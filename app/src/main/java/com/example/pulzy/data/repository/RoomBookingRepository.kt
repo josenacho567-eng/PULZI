@@ -1,0 +1,258 @@
+package com.example.pulzy.data.repository
+
+import com.example.pulzy.data.BookingRepository
+import com.example.pulzy.data.ExpectedFailure
+import com.example.pulzy.data.local.PulziDatabase
+import com.example.pulzy.data.local.dao.BookingDao
+import com.example.pulzy.data.local.dao.EventDao
+import com.example.pulzy.data.local.dao.UserDao
+import com.example.pulzy.data.local.entities.PlanEntity
+import com.example.pulzy.data.local.entities.PlanParticipanteEntity
+import com.example.pulzy.data.local.entities.ReservaEntity
+import com.example.pulzy.data.local.entities.ReservaParticipanteEntity
+import com.example.pulzy.data.local.mappers.toDomain
+import com.example.pulzy.model.Attendance
+import com.example.pulzy.model.PlanSalida
+import com.example.pulzy.model.Reservation
+import com.example.pulzy.model.ReservationStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.util.Date
+import java.util.UUID
+
+class RoomBookingRepository(
+    private val database: PulziDatabase,
+    private val bookingDao: BookingDao = database.bookingDao(),
+    private val eventDao: EventDao = database.eventDao(),
+    private val userDao: UserDao = database.userDao(),
+    private val now: () -> Date = { Date() }
+) : BookingRepository {
+
+    override fun observarPlanesDelUsuario(userId: String): Flow<List<PlanSalida>> {
+        if (userId.isBlank()) return flowOf(emptyList())
+        return bookingDao.observePlanesConParticipantesDelUsuario(userId)
+            .map { planes -> planes.map { it.toDomain() } }
+    }
+
+    override fun observarReservasDelUsuario(userId: String): Flow<List<Reservation>> {
+        if (userId.isBlank()) return flowOf(emptyList())
+        return bookingDao.observeReservasConParticipantesDelUsuario(userId)
+            .map { reservas -> reservas.map { it.toDomain() } }
+    }
+
+    override suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida =
+        withContext(Dispatchers.IO) {
+            if (creatorId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un plan.")
+            if (title.isBlank()) throw ExpectedFailure("Introduce un título para el plan.")
+
+            database.ejecutarEnTransaccion {
+                if (userDao.getUsuarioById(creatorId) == null) {
+                    throw ExpectedFailure("No se encontró el usuario.")
+                }
+                if (eventDao.getEventoById(eventId) == null) {
+                    throw ExpectedFailure("No se encontró el evento.")
+                }
+
+                val plan = PlanEntity(
+                    id = UUID.randomUUID().toString(),
+                    creadorId = creatorId,
+                    eventoId = eventId,
+                    titulo = title.trim()
+                )
+                val creadorParticipante = PlanParticipanteEntity(
+                    planId = plan.id,
+                    usuarioId = creatorId,
+                    asistencia = Attendance.CONFIRMED
+                )
+
+                bookingDao.insertPlanAbort(plan)
+                bookingDao.insertPlanParticipanteAbort(creadorParticipante)
+
+                plan.toDomain(mapOf(creatorId to Attendance.CONFIRMED))
+            }
+        }
+
+    override suspend fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida =
+        withContext(Dispatchers.IO) {
+            database.ejecutarEnTransaccion {
+                val plan = bookingDao.getPlanById(planId)
+                    ?: throw ExpectedFailure("No se encontró el plan.")
+                if (plan.creadorId != actorId) {
+                    throw ExpectedFailure("Solo quien creó el plan puede invitar.")
+                }
+                val cleanUserId = userId.trim()
+                if (cleanUserId.isBlank()) {
+                    throw ExpectedFailure("Introduce el ID del participante.")
+                }
+                if (userDao.getUsuarioById(cleanUserId) == null) {
+                    throw ExpectedFailure("No se encontró el usuario.")
+                }
+
+                val participantes = bookingDao.getParticipantesByPlanId(planId)
+                if (participantes.any { it.usuarioId == cleanUserId }) {
+                    throw ExpectedFailure("Este usuario ya está en el plan.")
+                }
+
+                val nuevo = PlanParticipanteEntity(
+                    planId = planId,
+                    usuarioId = cleanUserId,
+                    asistencia = Attendance.INVITED
+                )
+                bookingDao.insertPlanParticipanteAbort(nuevo)
+
+                val actualizados = (participantes + nuevo).associate { it.usuarioId to it.asistencia }
+                plan.toDomain(actualizados)
+            }
+        }
+
+    override suspend fun respond(userId: String, planId: String, attending: Boolean): PlanSalida =
+        withContext(Dispatchers.IO) {
+            database.ejecutarEnTransaccion {
+                val plan = bookingDao.getPlanById(planId)
+                    ?: throw ExpectedFailure("No se encontró el plan.")
+                val participantes = bookingDao.getParticipantesByPlanId(planId)
+                if (participantes.none { it.usuarioId == userId }) {
+                    throw ExpectedFailure("No tienes una invitación a este plan.")
+                }
+                if (bookingDao.countActiveReservasByPlanId(planId) > 0) {
+                    throw ExpectedFailure("No se puede cambiar asistencia después de reservar.")
+                }
+
+                val estado = if (attending) Attendance.CONFIRMED else Attendance.DECLINED
+                bookingDao.insertPlanParticipante(
+                    PlanParticipanteEntity(
+                        planId = planId,
+                        usuarioId = userId,
+                        asistencia = estado
+                    )
+                )
+
+                val actualizados = bookingDao.getParticipantesByPlanId(planId)
+                    .associate { it.usuarioId to it.asistencia }
+                plan.toDomain(actualizados)
+            }
+        }
+
+    override suspend fun reserve(actorId: String, planId: String): Reservation =
+        withContext(Dispatchers.IO) {
+            database.ejecutarEnTransaccion {
+                val plan = bookingDao.getPlanById(planId)
+                    ?: throw ExpectedFailure("No se encontró el plan.")
+                if (plan.creadorId != actorId) {
+                    throw ExpectedFailure("Solo quien creó el plan puede reservar.")
+                }
+
+                val event = eventDao.getEventoById(plan.eventoId)
+                    ?: throw ExpectedFailure("No se encontró el evento.")
+                if (event.inscripcionCerrada) {
+                    throw ExpectedFailure("Las inscripciones están cerradas.")
+                }
+
+                val start = Instant.ofEpochMilli(event.fechaMillis)
+                if (!start.isAfter(now().toInstant())) {
+                    throw ExpectedFailure("El evento ya comenzó o pasó.")
+                }
+
+                val people = bookingDao.getParticipantesByPlanId(planId)
+                    .filter { it.asistencia == Attendance.CONFIRMED }
+                    .map { it.usuarioId }
+                    .toSet()
+                if (people.isEmpty()) {
+                    throw ExpectedFailure("Confirma al menos un participante.")
+                }
+
+                if (bookingDao.countActiveReservasByPlanId(planId) > 0) {
+                    throw ExpectedFailure("Este plan ya tiene una reserva activa.")
+                }
+
+                val occupiedIds = bookingDao.getActiveParticipantIdsByEventId(event.id)
+                if (occupiedIds.any { it in people }) {
+                    throw ExpectedFailure("Un participante ya tiene reserva para este evento.")
+                }
+
+                val taken = occupiedIds.size
+                if (event.cupo - taken < people.size) {
+                    throw ExpectedFailure("No hay cupos suficientes.")
+                }
+
+                val total = try {
+                    Math.multiplyExact(event.precioCentavos, people.size)
+                } catch (_: ArithmeticException) {
+                    throw ExpectedFailure("El importe de la reserva es demasiado grande.")
+                }
+
+                val reserva = ReservaEntity(
+                    id = UUID.randomUUID().toString(),
+                    planId = plan.id,
+                    eventoId = event.id,
+                    totalCentavos = total,
+                    pagadoCentavos = 0,
+                    expiraEnMillis = event.fechaMillis,
+                    estado = if (total == 0) ReservationStatus.CONFIRMED else ReservationStatus.PENDING
+                )
+                val reservaParticipantes = people.map { uid ->
+                    ReservaParticipanteEntity(reservaId = reserva.id, usuarioId = uid)
+                }
+
+                bookingDao.createReservaConParticipantes(reserva, reservaParticipantes)
+                reserva.toDomain(people)
+            }
+        }
+
+    override suspend fun cancel(actorId: String, reservationId: String): Reservation =
+        withContext(Dispatchers.IO) {
+            database.ejecutarEnTransaccion {
+                val reserva = bookingDao.getReservaById(reservationId)
+                    ?: throw ExpectedFailure("No se encontró la reserva.")
+                val plan = bookingDao.getPlanById(reserva.planId)
+                    ?: throw ExpectedFailure("No se encontró el plan.")
+                if (plan.creadorId != actorId) {
+                    throw ExpectedFailure("Solo quien creó el plan puede cancelar la reserva.")
+                }
+                if (reserva.estado == ReservationStatus.CANCELED) {
+                    throw ExpectedFailure("La reserva ya está cancelada.")
+                }
+                if (!Date(reserva.expiraEnMillis).after(now())) {
+                    throw ExpectedFailure("El evento ya comenzó; no se puede cancelar la reserva.")
+                }
+
+                val updated = reserva.copy(estado = ReservationStatus.CANCELED)
+                bookingDao.updateReserva(updated)
+
+                val participantIds = bookingDao.getParticipantesByReservaId(reservationId)
+                    .map { it.usuarioId }
+                    .toSet()
+                updated.toDomain(participantIds)
+            }
+        }
+
+    override suspend fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation =
+        withContext(Dispatchers.IO) {
+            database.ejecutarEnTransaccion {
+                val reserva = bookingDao.getReservaById(reservationId)
+                    ?: throw ExpectedFailure("No se encontró la reserva.")
+                if (reserva.estado != ReservationStatus.PENDING || !Date(reserva.expiraEnMillis).after(now())) {
+                    throw ExpectedFailure("La reserva está vencida o no admite pagos.")
+                }
+                if (amountCents <= 0 || amountCents > reserva.totalCentavos - reserva.pagadoCentavos) {
+                    throw ExpectedFailure("El pago supera el importe pendiente.")
+                }
+
+                val paid = reserva.pagadoCentavos + amountCents
+                val updated = reserva.copy(
+                    pagadoCentavos = paid,
+                    estado = if (paid == reserva.totalCentavos) ReservationStatus.CONFIRMED else ReservationStatus.PENDING
+                )
+                bookingDao.updateReserva(updated)
+
+                val participantIds = bookingDao.getParticipantesByReservaId(reservationId)
+                    .map { it.usuarioId }
+                    .toSet()
+                updated.toDomain(participantIds)
+            }
+        }
+}
