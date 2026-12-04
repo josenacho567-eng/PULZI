@@ -6,6 +6,7 @@ import com.example.pulzy.data.local.PulziDatabase
 import com.example.pulzy.data.local.dao.BookingDao
 import com.example.pulzy.data.local.dao.EventDao
 import com.example.pulzy.data.local.dao.UserDao
+import com.example.pulzy.data.local.entities.EventoEntity
 import com.example.pulzy.data.local.entities.PlanEntity
 import com.example.pulzy.data.local.entities.PlanParticipanteEntity
 import com.example.pulzy.data.local.entities.ReservaEntity
@@ -34,14 +35,12 @@ class RoomBookingRepository(
 
     override fun observarPlanesDelUsuario(userId: String): Flow<List<PlanSalida>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return bookingDao.observePlanesConParticipantesDelUsuario(userId)
-            .map { planes -> planes.map { it.toDomain() } }
+        return leerPlanesEnBaseDeDatos(userId)
     }
 
     override fun observarReservasDelUsuario(userId: String): Flow<List<Reservation>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return bookingDao.observeReservasConParticipantesDelUsuario(userId)
-            .map { reservas -> reservas.map { it.toDomain() } }
+        return leerReservasEnBaseDeDatos(userId)
     }
 
     override suspend fun createPlan(creatorId: String, eventId: String, title: String): PlanSalida =
@@ -49,11 +48,11 @@ class RoomBookingRepository(
             if (creatorId.isBlank()) throw ExpectedFailure("Inicia sesión para crear un plan.")
             if (title.isBlank()) throw ExpectedFailure("Introduce un título para el plan.")
 
-            database.ejecutarEnTransaccion {
-                if (userDao.getUsuarioById(creatorId) == null) {
+            ejecutarTransaccionEnBaseDeDatos {
+                if (!existeUsuarioEnBaseDeDatos(creatorId)) {
                     throw ExpectedFailure("No se encontró el usuario.")
                 }
-                if (eventDao.getEventoById(eventId) == null) {
+                if (obtenerEventoEnBaseDeDatos(eventId) == null) {
                     throw ExpectedFailure("No se encontró el evento.")
                 }
 
@@ -69,17 +68,15 @@ class RoomBookingRepository(
                     asistencia = Attendance.CONFIRMED
                 )
 
-                bookingDao.insertPlanAbort(plan)
-                bookingDao.insertPlanParticipanteAbort(creadorParticipante)
-
+                guardarPlanEnBaseDeDatos(plan, creadorParticipante)
                 plan.toDomain(mapOf(creatorId to Attendance.CONFIRMED))
             }
         }
 
     override suspend fun addParticipant(actorId: String, planId: String, userId: String): PlanSalida =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val plan = bookingDao.getPlanById(planId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val plan = obtenerPlanEnBaseDeDatos(planId)
                     ?: throw ExpectedFailure("No se encontró el plan.")
                 if (plan.creadorId != actorId) {
                     throw ExpectedFailure("Solo quien creó el plan puede invitar.")
@@ -88,11 +85,11 @@ class RoomBookingRepository(
                 if (cleanUserId.isBlank()) {
                     throw ExpectedFailure("Introduce el ID del participante.")
                 }
-                if (userDao.getUsuarioById(cleanUserId) == null) {
+                if (!existeUsuarioEnBaseDeDatos(cleanUserId)) {
                     throw ExpectedFailure("No se encontró el usuario.")
                 }
 
-                val participantes = bookingDao.getParticipantesByPlanId(planId)
+                val participantes = obtenerParticipantesDePlanEnBaseDeDatos(planId)
                 if (participantes.any { it.usuarioId == cleanUserId }) {
                     throw ExpectedFailure("Este usuario ya está en el plan.")
                 }
@@ -102,7 +99,7 @@ class RoomBookingRepository(
                     usuarioId = cleanUserId,
                     asistencia = Attendance.INVITED
                 )
-                bookingDao.insertPlanParticipanteAbort(nuevo)
+                guardarParticipanteEnBaseDeDatos(nuevo)
 
                 val actualizados = (participantes + nuevo).associate { it.usuarioId to it.asistencia }
                 plan.toDomain(actualizados)
@@ -111,19 +108,19 @@ class RoomBookingRepository(
 
     override suspend fun respond(userId: String, planId: String, attending: Boolean): PlanSalida =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val plan = bookingDao.getPlanById(planId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val plan = obtenerPlanEnBaseDeDatos(planId)
                     ?: throw ExpectedFailure("No se encontró el plan.")
-                val participantes = bookingDao.getParticipantesByPlanId(planId)
+                val participantes = obtenerParticipantesDePlanEnBaseDeDatos(planId)
                 if (participantes.none { it.usuarioId == userId }) {
                     throw ExpectedFailure("No tienes una invitación a este plan.")
                 }
-                if (bookingDao.countActiveReservasByPlanId(planId) > 0) {
+                if (contarReservasActivasDePlanEnBaseDeDatos(planId) > 0) {
                     throw ExpectedFailure("No se puede cambiar asistencia después de reservar.")
                 }
 
                 val estado = if (attending) Attendance.CONFIRMED else Attendance.DECLINED
-                bookingDao.insertPlanParticipante(
+                actualizarAsistenciaEnBaseDeDatos(
                     PlanParticipanteEntity(
                         planId = planId,
                         usuarioId = userId,
@@ -131,7 +128,7 @@ class RoomBookingRepository(
                     )
                 )
 
-                val actualizados = bookingDao.getParticipantesByPlanId(planId)
+                val actualizados = obtenerParticipantesDePlanEnBaseDeDatos(planId)
                     .associate { it.usuarioId to it.asistencia }
                 plan.toDomain(actualizados)
             }
@@ -139,14 +136,14 @@ class RoomBookingRepository(
 
     override suspend fun reserve(actorId: String, planId: String): Reservation =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val plan = bookingDao.getPlanById(planId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val plan = obtenerPlanEnBaseDeDatos(planId)
                     ?: throw ExpectedFailure("No se encontró el plan.")
                 if (plan.creadorId != actorId) {
                     throw ExpectedFailure("Solo quien creó el plan puede reservar.")
                 }
 
-                val event = eventDao.getEventoById(plan.eventoId)
+                val event = obtenerEventoEnBaseDeDatos(plan.eventoId)
                     ?: throw ExpectedFailure("No se encontró el evento.")
                 if (event.inscripcionCerrada) {
                     throw ExpectedFailure("Las inscripciones están cerradas.")
@@ -157,7 +154,7 @@ class RoomBookingRepository(
                     throw ExpectedFailure("El evento ya comenzó o pasó.")
                 }
 
-                val people = bookingDao.getParticipantesByPlanId(planId)
+                val people = obtenerParticipantesDePlanEnBaseDeDatos(planId)
                     .filter { it.asistencia == Attendance.CONFIRMED }
                     .map { it.usuarioId }
                     .toSet()
@@ -165,11 +162,11 @@ class RoomBookingRepository(
                     throw ExpectedFailure("Confirma al menos un participante.")
                 }
 
-                if (bookingDao.countActiveReservasByPlanId(planId) > 0) {
+                if (contarReservasActivasDePlanEnBaseDeDatos(planId) > 0) {
                     throw ExpectedFailure("Este plan ya tiene una reserva activa.")
                 }
 
-                val occupiedIds = bookingDao.getActiveParticipantIdsByEventId(event.id)
+                val occupiedIds = obtenerParticipantesActivosDeEventoEnBaseDeDatos(event.id)
                 if (occupiedIds.any { it in people }) {
                     throw ExpectedFailure("Un participante ya tiene reserva para este evento.")
                 }
@@ -198,17 +195,17 @@ class RoomBookingRepository(
                     ReservaParticipanteEntity(reservaId = reserva.id, usuarioId = uid)
                 }
 
-                bookingDao.createReservaConParticipantes(reserva, reservaParticipantes)
+                guardarReservaEnBaseDeDatos(reserva, reservaParticipantes)
                 reserva.toDomain(people)
             }
         }
 
     override suspend fun cancel(actorId: String, reservationId: String): Reservation =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val reserva = bookingDao.getReservaById(reservationId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val reserva = obtenerReservaEnBaseDeDatos(reservationId)
                     ?: throw ExpectedFailure("No se encontró la reserva.")
-                val plan = bookingDao.getPlanById(reserva.planId)
+                val plan = obtenerPlanEnBaseDeDatos(reserva.planId)
                     ?: throw ExpectedFailure("No se encontró el plan.")
                 if (plan.creadorId != actorId) {
                     throw ExpectedFailure("Solo quien creó el plan puede cancelar la reserva.")
@@ -221,9 +218,9 @@ class RoomBookingRepository(
                 }
 
                 val updated = reserva.copy(estado = ReservationStatus.CANCELED)
-                bookingDao.updateReserva(updated)
+                actualizarReservaEnBaseDeDatos(updated)
 
-                val participantIds = bookingDao.getParticipantesByReservaId(reservationId)
+                val participantIds = obtenerParticipantesDeReservaEnBaseDeDatos(reservationId)
                     .map { it.usuarioId }
                     .toSet()
                 updated.toDomain(participantIds)
@@ -232,8 +229,8 @@ class RoomBookingRepository(
 
     override suspend fun applyConfirmedPayment(reservationId: String, amountCents: Int): Reservation =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val reserva = bookingDao.getReservaById(reservationId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val reserva = obtenerReservaEnBaseDeDatos(reservationId)
                     ?: throw ExpectedFailure("No se encontró la reserva.")
                 if (reserva.estado != ReservationStatus.PENDING || !Date(reserva.expiraEnMillis).after(now())) {
                     throw ExpectedFailure("La reserva está vencida o no admite pagos.")
@@ -247,12 +244,74 @@ class RoomBookingRepository(
                     pagadoCentavos = paid,
                     estado = if (paid == reserva.totalCentavos) ReservationStatus.CONFIRMED else ReservationStatus.PENDING
                 )
-                bookingDao.updateReserva(updated)
+                actualizarReservaEnBaseDeDatos(updated)
 
-                val participantIds = bookingDao.getParticipantesByReservaId(reservationId)
+                val participantIds = obtenerParticipantesDeReservaEnBaseDeDatos(reservationId)
                     .map { it.usuarioId }
                     .toSet()
                 updated.toDomain(participantIds)
             }
         }
+
+    // --- Funciones de base de datos ---
+
+    private suspend fun <T> ejecutarTransaccionEnBaseDeDatos(bloque: suspend () -> T): T =
+        database.ejecutarEnTransaccion(bloque)
+
+    private fun leerPlanesEnBaseDeDatos(userId: String): Flow<List<PlanSalida>> =
+        bookingDao.observePlanesConParticipantesDelUsuario(userId)
+            .map { planes -> planes.map { it.toDomain() } }
+
+    private fun leerReservasEnBaseDeDatos(userId: String): Flow<List<Reservation>> =
+        bookingDao.observeReservasConParticipantesDelUsuario(userId)
+            .map { reservas -> reservas.map { it.toDomain() } }
+
+    private suspend fun existeUsuarioEnBaseDeDatos(userId: String): Boolean =
+        userDao.getUsuarioById(userId) != null
+
+    private suspend fun obtenerEventoEnBaseDeDatos(eventId: String): EventoEntity? =
+        eventDao.getEventoById(eventId)
+
+    private suspend fun obtenerPlanEnBaseDeDatos(planId: String): PlanEntity? =
+        bookingDao.getPlanById(planId)
+
+    private suspend fun obtenerParticipantesDePlanEnBaseDeDatos(planId: String): List<PlanParticipanteEntity> =
+        bookingDao.getParticipantesByPlanId(planId)
+
+    private suspend fun guardarPlanEnBaseDeDatos(plan: PlanEntity, creador: PlanParticipanteEntity) {
+        bookingDao.insertPlanAbort(plan)
+        bookingDao.insertPlanParticipanteAbort(creador)
+    }
+
+    private suspend fun guardarParticipanteEnBaseDeDatos(participante: PlanParticipanteEntity) {
+        bookingDao.insertPlanParticipanteAbort(participante)
+    }
+
+    private suspend fun actualizarAsistenciaEnBaseDeDatos(participante: PlanParticipanteEntity) {
+        bookingDao.insertPlanParticipante(participante)
+    }
+
+    private suspend fun contarReservasActivasDePlanEnBaseDeDatos(planId: String): Int =
+        bookingDao.countActiveReservasByPlanId(planId)
+
+    private suspend fun obtenerParticipantesActivosDeEventoEnBaseDeDatos(eventoId: String): List<String> =
+        bookingDao.getActiveParticipantIdsByEventId(eventoId)
+
+    private suspend fun obtenerReservaEnBaseDeDatos(reservationId: String): ReservaEntity? =
+        bookingDao.getReservaById(reservationId)
+
+    private suspend fun obtenerParticipantesDeReservaEnBaseDeDatos(
+        reservationId: String
+    ): List<ReservaParticipanteEntity> = bookingDao.getParticipantesByReservaId(reservationId)
+
+    private suspend fun guardarReservaEnBaseDeDatos(
+        reserva: ReservaEntity,
+        participantes: List<ReservaParticipanteEntity>
+    ) {
+        bookingDao.createReservaConParticipantes(reserva, participantes)
+    }
+
+    private suspend fun actualizarReservaEnBaseDeDatos(reserva: ReservaEntity) {
+        bookingDao.updateReserva(reserva)
+    }
 }

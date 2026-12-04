@@ -21,8 +21,8 @@ import com.example.pulzy.data.repository.RoomPaymentRepository
 import com.example.pulzy.data.repository.RoomSocialRepository
 
 /**
- * Contenedor de inyección manual (Composition Root) para la base de datos local Room
- * y los repositorios respaldados por persistencia local.
+ * Contenedor de inyección manual (Composition Root) para la base de datos local Room,
+ * sus DAOs, la sesión y los repositorios persistentes.
  */
 object DatabaseContainer {
 

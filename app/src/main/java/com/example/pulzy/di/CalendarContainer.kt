@@ -10,7 +10,6 @@ import com.example.pulzy.ui.calendar.CalendarViewModel
 
 /**
  * Contenedor de inyección manual (Composition Root) para el Calendario Mensual.
- * Sigue la convención del proyecto utilizada en [GeocodingContainer].
  */
 object CalendarContainer {
 

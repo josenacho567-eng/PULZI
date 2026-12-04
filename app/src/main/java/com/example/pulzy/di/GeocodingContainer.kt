@@ -14,8 +14,6 @@ import com.example.pulzy.ui.ubicacion.UbicacionEventoViewModel
 
 /**
  * Contenedor de inyección manual (Composition Root) para el módulo de geocodificación.
- * Enlaza abstracciones de dominio con implementaciones concretas compartiendo la única
- * instancia de Retrofit expuesta por [RetrofitClient].
  */
 object GeocodingContainer {
 

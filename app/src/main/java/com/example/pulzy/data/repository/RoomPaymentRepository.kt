@@ -8,6 +8,7 @@ import com.example.pulzy.data.local.dao.BookingDao
 import com.example.pulzy.data.local.dao.PaymentDao
 import com.example.pulzy.data.local.entities.ComprobanteEntity
 import com.example.pulzy.data.local.entities.PagoEntity
+import com.example.pulzy.data.local.entities.ReservaEntity
 import com.example.pulzy.data.local.mappers.toDomain
 import com.example.pulzy.model.Payment
 import com.example.pulzy.model.PaymentReceipt
@@ -30,14 +31,12 @@ class RoomPaymentRepository(
 
     override fun observarPagosDelUsuario(userId: String): Flow<List<Payment>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return paymentDao.observePagosDelUsuario(userId)
-            .map { pagos -> pagos.map { it.toDomain() } }
+        return leerPagosEnBaseDeDatos(userId)
     }
 
     override fun observarComprobantesDelUsuario(userId: String): Flow<List<PaymentReceipt>> {
         if (userId.isBlank()) return flowOf(emptyList())
-        return paymentDao.observeComprobantesDelUsuario(userId)
-            .map { comprobantes -> comprobantes.map { it.toDomain() } }
+        return leerComprobantesEnBaseDeDatos(userId)
     }
 
     override suspend fun register(
@@ -46,12 +45,10 @@ class RoomPaymentRepository(
         reference: String,
         amountCents: Int
     ): Payment = withContext(Dispatchers.IO) {
-        database.ejecutarEnTransaccion {
-            val reserva = bookingDao.getReservaById(reservationId)
+        ejecutarTransaccionEnBaseDeDatos {
+            val reserva = obtenerReservaEnBaseDeDatos(reservationId)
                 ?: throw ExpectedFailure("No se encontró la reserva.")
-            val participantIds = bookingDao.getParticipantesByReservaId(reservationId)
-                .map { it.usuarioId }
-                .toSet()
+            val participantIds = obtenerParticipantesDeReservaEnBaseDeDatos(reservationId)
             if (payerId !in participantIds) {
                 throw ExpectedFailure("No participas en esta reserva.")
             }
@@ -63,11 +60,11 @@ class RoomPaymentRepository(
             if (ref.isBlank()) {
                 throw ExpectedFailure("Introduce la referencia del pago.")
             }
-            if (paymentDao.getPagoByReferencia(ref) != null) {
+            if (obtenerPagoPorReferenciaEnBaseDeDatos(ref) != null) {
                 throw ExpectedFailure("La referencia de pago ya existe.")
             }
 
-            val committed = paymentDao.sumRegisteredAmountByReservaId(reservationId)
+            val committed = sumarMontoRegistradoEnBaseDeDatos(reservationId)
             val remaining = reserva.totalCentavos - reserva.pagadoCentavos - committed
             if (amountCents <= 0 || amountCents > remaining) {
                 throw ExpectedFailure("El pago supera el importe pendiente.")
@@ -83,7 +80,7 @@ class RoomPaymentRepository(
             )
 
             try {
-                paymentDao.insertPago(pagoEntity)
+                guardarPagoEnBaseDeDatos(pagoEntity)
             } catch (_: SQLiteConstraintException) {
                 throw ExpectedFailure("La referencia de pago ya existe.")
             }
@@ -94,8 +91,8 @@ class RoomPaymentRepository(
 
     override suspend fun confirm(actorId: String, paymentId: String): PaymentReceipt =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val pago = paymentDao.getPagoById(paymentId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val pago = obtenerPagoPorIdEnBaseDeDatos(paymentId)
                     ?: throw ExpectedFailure("No se encontró el pago.")
                 if (pago.pagadorId != actorId) {
                     throw ExpectedFailure("No tienes permiso para confirmar este pago.")
@@ -104,7 +101,7 @@ class RoomPaymentRepository(
                     throw ExpectedFailure("Este pago ya fue resuelto.")
                 }
 
-                val reserva = bookingDao.getReservaById(pago.reservaId)
+                val reserva = obtenerReservaEnBaseDeDatos(pago.reservaId)
                     ?: throw ExpectedFailure("No se encontró la reserva.")
                 val ahora = now()
                 if (!Date(reserva.expiraEnMillis).after(ahora)) {
@@ -136,18 +133,15 @@ class RoomPaymentRepository(
                     emitidoEnMillis = ahora.time
                 )
 
-                bookingDao.updateReserva(updatedReserva)
-                paymentDao.updatePago(updatedPago)
-                paymentDao.insertComprobante(comprobante)
-
+                confirmarPagoEnBaseDeDatos(updatedReserva, updatedPago, comprobante)
                 comprobante.toDomain()
             }
         }
 
     override suspend fun reject(actorId: String, paymentId: String): Payment =
         withContext(Dispatchers.IO) {
-            database.ejecutarEnTransaccion {
-                val pago = paymentDao.getPagoById(paymentId)
+            ejecutarTransaccionEnBaseDeDatos {
+                val pago = obtenerPagoPorIdEnBaseDeDatos(paymentId)
                     ?: throw ExpectedFailure("No se encontró el pago.")
                 if (pago.pagadorId != actorId) {
                     throw ExpectedFailure("No tienes permiso para rechazar este pago.")
@@ -157,8 +151,54 @@ class RoomPaymentRepository(
                 }
 
                 val rejected = pago.copy(estado = PaymentStatus.REJECTED)
-                paymentDao.updatePago(rejected)
+                actualizarPagoEnBaseDeDatos(rejected)
                 rejected.toDomain()
             }
         }
+
+    // --- Funciones de base de datos ---
+
+    private suspend fun <T> ejecutarTransaccionEnBaseDeDatos(bloque: suspend () -> T): T =
+        database.ejecutarEnTransaccion(bloque)
+
+    private fun leerPagosEnBaseDeDatos(userId: String): Flow<List<Payment>> =
+        paymentDao.observePagosDelUsuario(userId)
+            .map { pagos -> pagos.map { it.toDomain() } }
+
+    private fun leerComprobantesEnBaseDeDatos(userId: String): Flow<List<PaymentReceipt>> =
+        paymentDao.observeComprobantesDelUsuario(userId)
+            .map { comprobantes -> comprobantes.map { it.toDomain() } }
+
+    private suspend fun obtenerReservaEnBaseDeDatos(reservationId: String): ReservaEntity? =
+        bookingDao.getReservaById(reservationId)
+
+    private suspend fun obtenerParticipantesDeReservaEnBaseDeDatos(reservationId: String): Set<String> =
+        bookingDao.getParticipantesByReservaId(reservationId).map { it.usuarioId }.toSet()
+
+    private suspend fun obtenerPagoPorIdEnBaseDeDatos(paymentId: String): PagoEntity? =
+        paymentDao.getPagoById(paymentId)
+
+    private suspend fun obtenerPagoPorReferenciaEnBaseDeDatos(reference: String): PagoEntity? =
+        paymentDao.getPagoByReferencia(reference)
+
+    private suspend fun sumarMontoRegistradoEnBaseDeDatos(reservationId: String): Int =
+        paymentDao.sumRegisteredAmountByReservaId(reservationId)
+
+    private suspend fun guardarPagoEnBaseDeDatos(pago: PagoEntity) {
+        paymentDao.insertPago(pago)
+    }
+
+    private suspend fun actualizarPagoEnBaseDeDatos(pago: PagoEntity) {
+        paymentDao.updatePago(pago)
+    }
+
+    private suspend fun confirmarPagoEnBaseDeDatos(
+        reservaActualizada: ReservaEntity,
+        pagoActualizado: PagoEntity,
+        comprobante: ComprobanteEntity
+    ) {
+        bookingDao.updateReserva(reservaActualizada)
+        paymentDao.updatePago(pagoActualizado)
+        paymentDao.insertComprobante(comprobante)
+    }
 }

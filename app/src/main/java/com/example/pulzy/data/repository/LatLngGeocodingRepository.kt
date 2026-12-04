@@ -12,9 +12,8 @@ import com.example.pulzy.model.UbicacionEvento
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Implementación de [GeocodingRepository] respaldada por la API de LatLng mediante Retrofit.
- * Es la única clase que invoca [LatLngApiService], traduce DTOs a modelos de dominio
- * y convierte cualquier error en [Resultado.Error] sin propagar excepciones hacia arriba.
+ * Implementación de [GeocodingRepository] con las llamadas a la API separadas
+ * del manejo de resultados del dominio para poder acoplar o desacoplar la fuente remota.
  */
 class LatLngGeocodingRepository(
     private val api: LatLngApiService,
@@ -27,18 +26,14 @@ class LatLngGeocodingRepository(
         longitud: Double?,
         limite: Int
     ): Resultado<List<SugerenciaDireccion>> = try {
-        val respuesta = api.autosugerir(
-            url = autosuggestUrl,
+        val sugerencias = consultarSugerenciasEnApi(
             consulta = consulta.trim(),
             latitud = latitud,
             longitud = longitud,
-            limite = limite,
-            pais = LatLngApiService.DEFAULT_COUNTRY
+            limite = limite
         )
-        val sugerencias = respuesta.results.mapNotNull { it.aSugerenciaDireccion() }
         Resultado.Exito(sugerencias)
     } catch (e: CancellationException) {
-        // Cancelar una corrutina no es un error de negocio: debe propagarse.
         throw e
     } catch (e: Exception) {
         Resultado.Error(GeocodingErrorMapper.mapException(e))
@@ -49,13 +44,10 @@ class LatLngGeocodingRepository(
         limite: Int
     ): Resultado<UbicacionEvento> = try {
         val consultaLimpia = direccion.trim()
-        val respuesta = api.geocodificar(
+        val ubicacion = consultarGeocodificacionEnApi(
             consulta = consultaLimpia,
-            limite = limite,
-            idioma = LatLngApiService.DEFAULT_LANG
+            limite = limite
         )
-        val ubicacion = respuesta.features
-            .firstNotNullOfOrNull { it.aUbicacionEvento(direccionRespaldo = consultaLimpia) }
 
         if (ubicacion != null) {
             Resultado.Exito(ubicacion)
@@ -66,5 +58,37 @@ class LatLngGeocodingRepository(
         throw e
     } catch (e: Exception) {
         Resultado.Error(GeocodingErrorMapper.mapException(e))
+    }
+
+    // --- Funciones de API ---
+
+    suspend fun consultarSugerenciasEnApi(
+        consulta: String,
+        latitud: Double?,
+        longitud: Double?,
+        limite: Int
+    ): List<SugerenciaDireccion> {
+        val respuesta = api.autosugerir(
+            url = autosuggestUrl,
+            consulta = consulta,
+            latitud = latitud,
+            longitud = longitud,
+            limite = limite,
+            pais = LatLngApiService.DEFAULT_COUNTRY
+        )
+        return respuesta.results.mapNotNull { it.aSugerenciaDireccion() }
+    }
+
+    suspend fun consultarGeocodificacionEnApi(
+        consulta: String,
+        limite: Int
+    ): UbicacionEvento? {
+        val respuesta = api.geocodificar(
+            consulta = consulta,
+            limite = limite,
+            idioma = LatLngApiService.DEFAULT_LANG
+        )
+        return respuesta.features
+            .firstNotNullOfOrNull { it.aUbicacionEvento(direccionRespaldo = consulta) }
     }
 }

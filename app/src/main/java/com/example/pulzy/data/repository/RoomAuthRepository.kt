@@ -29,22 +29,11 @@ class RoomAuthRepository(
     private val sessionDataStore: SessionDataStore
 ) : AuthRepository {
 
-    override val currentUser: Flow<PerfilCuenta?> = sessionDataStore.currentUserId.flatMapLatest { userId ->
+    override val currentUser: Flow<PerfilCuenta?> = observarSesionEnBaseDeDatos().flatMapLatest { userId ->
         if (userId.isNullOrBlank()) {
             flowOf(null)
         } else {
-            combine(
-                userDao.observeUsuarioById(userId),
-                userDao.observeVerificacionByUsuarioId(userId),
-                userDao.observeTemasByUsuarioId(userId),
-                userDao.observeEventosGuardadosIds(userId)
-            ) { userEntity, verificacionEntity, temasList, guardadosList ->
-                userEntity?.toDomain(
-                    verificacionStatus = verificacionEntity?.estado ?: VerificationStatus.NONE,
-                    temas = temasList.toSet(),
-                    eventosGuardados = guardadosList.toSet()
-                )
-            }
+            observarPerfilEnBaseDeDatos(userId)
         }
     }
 
@@ -62,7 +51,7 @@ class RoomAuthRepository(
         if (!EMAIL.matches(normalized)) throw ExpectedFailure("Introduce un correo válido.")
         if (password.length < 8) throw ExpectedFailure("La contraseña debe tener al menos 8 caracteres.")
 
-        if (userDao.getUsuarioByCorreo(normalized) != null) {
+        if (obtenerUsuarioPorCorreoEnBaseDeDatos(normalized) != null) {
             throw ExpectedFailure("Este correo ya está registrado.")
         }
 
@@ -74,9 +63,6 @@ class RoomAuthRepository(
             nombre = nombre.trim(),
             universidad = universidad.trim()
         )
-
-        userDao.insertUsuario(userEntity)
-
         val credencialEntity = CredencialEntity(
             usuarioId = userEntity.id,
             hash = hash,
@@ -84,12 +70,8 @@ class RoomAuthRepository(
             algoritmo = "PBKDF2WithHmacSHA1",
             iteraciones = 100000
         )
-        userDao.insertCredencial(credencialEntity)
 
-        userDao.updateUsuarioTemas(userEntity.id, temas)
-
-        sessionDataStore.saveUserId(userEntity.id)
-
+        guardarRegistroEnBaseDeDatos(userEntity, credencialEntity, temas)
         userEntity.toDomain(temas = temas)
     }
 
@@ -98,24 +80,24 @@ class RoomAuthRepository(
         if (normalized.isBlank() || password.isBlank()) throw ExpectedFailure("Completa el correo y la contraseña.")
         if (!EMAIL.matches(normalized)) throw ExpectedFailure("Introduce un correo válido.")
 
-        val userEntity = userDao.getUsuarioByCorreo(normalized)
-        val credencial = userEntity?.let { userDao.getCredencialByUsuarioId(it.id) }
+        val userEntity = obtenerUsuarioPorCorreoEnBaseDeDatos(normalized)
+        val credencial = userEntity?.let { obtenerCredencialEnBaseDeDatos(it.id) }
 
         val hash = derive(password, credencial?.sal ?: ByteArray(16))
         if (userEntity == null || credencial == null || !MessageDigest.isEqual(credencial.hash, hash)) {
             throw ExpectedFailure("Correo o contraseña incorrectos.")
         }
 
-        sessionDataStore.saveUserId(userEntity.id)
-        loadFullPerfil(userEntity.id) ?: throw ExpectedFailure("No se encontró la cuenta.")
+        guardarSesionEnBaseDeDatos(userEntity.id)
+        cargarPerfilDeBaseDeDatos(userEntity.id) ?: throw ExpectedFailure("No se encontró la cuenta.")
     }
 
     override suspend fun logout() {
-        sessionDataStore.clearSession()
+        limpiarSesionEnBaseDeDatos()
     }
 
     override suspend fun findUserById(id: String): PerfilCuenta? = withContext(Dispatchers.IO) {
-        loadFullPerfil(id)
+        cargarPerfilDeBaseDeDatos(id)
     }
 
     override suspend fun updateProfile(
@@ -125,7 +107,8 @@ class RoomAuthRepository(
         fotoUri: String?,
         temas: Set<String>
     ): PerfilCuenta = withContext(Dispatchers.IO) {
-        val existing = userDao.getUsuarioById(userId) ?: throw ExpectedFailure("No se encontró la cuenta.")
+        val existing = obtenerUsuarioPorIdEnBaseDeDatos(userId)
+            ?: throw ExpectedFailure("No se encontró la cuenta.")
         if (nombre.isBlank()) throw ExpectedFailure("El nombre no puede estar vacío.")
 
         val updatedEntity = existing.copy(
@@ -133,52 +116,117 @@ class RoomAuthRepository(
             universidad = universidad.trim(),
             fotoUri = fotoUri
         )
+        guardarPerfilEnBaseDeDatos(updatedEntity, temas)
+
+        cargarPerfilDeBaseDeDatos(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
+    }
+
+    override suspend fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta =
+        withContext(Dispatchers.IO) {
+            val existing = obtenerUsuarioPorIdEnBaseDeDatos(userId)
+                ?: throw ExpectedFailure("No se encontró la cuenta.")
+            val email = correoUniversitario.trim().lowercase(Locale.ROOT)
+            if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo universitario válido.")
+
+            val currentVerif = obtenerVerificacionEnBaseDeDatos(userId)
+            if (currentVerif?.estado == VerificationStatus.PENDING) {
+                throw ExpectedFailure("Ya tienes una solicitud pendiente.")
+            }
+
+            val verifEntity = VerificacionEntity(
+                id = currentVerif?.id ?: java.util.UUID.randomUUID().toString(),
+                usuarioId = userId,
+                correoUniversitario = email,
+                estado = VerificationStatus.PENDING
+            )
+            val updatedUser = existing.copy(correoUniversitario = email)
+            guardarSolicitudVerificacionEnBaseDeDatos(verifEntity, updatedUser)
+
+            cargarPerfilDeBaseDeDatos(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
+        }
+
+    override suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta =
+        withContext(Dispatchers.IO) {
+            val currentVerif = obtenerVerificacionEnBaseDeDatos(userId)
+                ?: throw ExpectedFailure("No hay una solicitud pendiente.")
+            if (currentVerif.estado != VerificationStatus.PENDING) {
+                throw ExpectedFailure("No hay una solicitud pendiente.")
+            }
+
+            val updatedVerif = currentVerif.copy(
+                estado = if (approved) VerificationStatus.APPROVED else VerificationStatus.REJECTED
+            )
+            guardarVerificacionEnBaseDeDatos(updatedVerif)
+
+            cargarPerfilDeBaseDeDatos(userId) ?: throw ExpectedFailure("No se pudo actualizar la verificación.")
+        }
+
+    // --- Funciones de base de datos ---
+
+    private fun observarSesionEnBaseDeDatos(): Flow<String?> = sessionDataStore.currentUserId
+
+    private fun observarPerfilEnBaseDeDatos(userId: String): Flow<PerfilCuenta?> = combine(
+        userDao.observeUsuarioById(userId),
+        userDao.observeVerificacionByUsuarioId(userId),
+        userDao.observeTemasByUsuarioId(userId),
+        userDao.observeEventosGuardadosIds(userId)
+    ) { userEntity, verificacionEntity, temasList, guardadosList ->
+        userEntity?.toDomain(
+            verificacionStatus = verificacionEntity?.estado ?: VerificationStatus.NONE,
+            temas = temasList.toSet(),
+            eventosGuardados = guardadosList.toSet()
+        )
+    }
+
+    private suspend fun obtenerUsuarioPorIdEnBaseDeDatos(userId: String): UsuarioEntity? =
+        userDao.getUsuarioById(userId)
+
+    private suspend fun obtenerUsuarioPorCorreoEnBaseDeDatos(correo: String): UsuarioEntity? =
+        userDao.getUsuarioByCorreo(correo)
+
+    private suspend fun obtenerCredencialEnBaseDeDatos(userId: String): CredencialEntity? =
+        userDao.getCredencialByUsuarioId(userId)
+
+    private suspend fun obtenerVerificacionEnBaseDeDatos(userId: String): VerificacionEntity? =
+        userDao.getVerificacionByUsuarioId(userId)
+
+    private suspend fun guardarSesionEnBaseDeDatos(userId: String) {
+        sessionDataStore.saveUserId(userId)
+    }
+
+    private suspend fun limpiarSesionEnBaseDeDatos() {
+        sessionDataStore.clearSession()
+    }
+
+    private suspend fun guardarRegistroEnBaseDeDatos(
+        userEntity: UsuarioEntity,
+        credencialEntity: CredencialEntity,
+        temas: Set<String>
+    ) {
+        userDao.insertUsuario(userEntity)
+        userDao.insertCredencial(credencialEntity)
+        userDao.updateUsuarioTemas(userEntity.id, temas)
+        sessionDataStore.saveUserId(userEntity.id)
+    }
+
+    private suspend fun guardarPerfilEnBaseDeDatos(updatedEntity: UsuarioEntity, temas: Set<String>) {
         userDao.insertUsuario(updatedEntity)
-        userDao.updateUsuarioTemas(userId, temas)
-
-        loadFullPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
+        userDao.updateUsuarioTemas(updatedEntity.id, temas)
     }
 
-    override suspend fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta = withContext(Dispatchers.IO) {
-        val existing = userDao.getUsuarioById(userId) ?: throw ExpectedFailure("No se encontró la cuenta.")
-        val email = correoUniversitario.trim().lowercase(Locale.ROOT)
-        if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo universitario válido.")
-
-        val currentVerif = userDao.getVerificacionByUsuarioId(userId)
-        if (currentVerif?.estado == VerificationStatus.PENDING) {
-            throw ExpectedFailure("Ya tienes una solicitud pendiente.")
-        }
-
-        val verifEntity = VerificacionEntity(
-            id = currentVerif?.id ?: java.util.UUID.randomUUID().toString(),
-            usuarioId = userId,
-            correoUniversitario = email,
-            estado = VerificationStatus.PENDING
-        )
+    private suspend fun guardarVerificacionEnBaseDeDatos(verifEntity: VerificacionEntity) {
         userDao.insertVerificacion(verifEntity)
+    }
 
-        val updatedUser = existing.copy(correoUniversitario = email)
+    private suspend fun guardarSolicitudVerificacionEnBaseDeDatos(
+        verifEntity: VerificacionEntity,
+        updatedUser: UsuarioEntity
+    ) {
+        userDao.insertVerificacion(verifEntity)
         userDao.insertUsuario(updatedUser)
-
-        loadFullPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
     }
 
-    override suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta = withContext(Dispatchers.IO) {
-        val currentVerif = userDao.getVerificacionByUsuarioId(userId)
-            ?: throw ExpectedFailure("No hay una solicitud pendiente.")
-        if (currentVerif.estado != VerificationStatus.PENDING) {
-            throw ExpectedFailure("No hay una solicitud pendiente.")
-        }
-
-        val updatedVerif = currentVerif.copy(
-            estado = if (approved) VerificationStatus.APPROVED else VerificationStatus.REJECTED
-        )
-        userDao.insertVerificacion(updatedVerif)
-
-        loadFullPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar la verificación.")
-    }
-
-    private suspend fun loadFullPerfil(userId: String): PerfilCuenta? {
+    private suspend fun cargarPerfilDeBaseDeDatos(userId: String): PerfilCuenta? {
         val userEntity = userDao.getUsuarioById(userId) ?: return null
         val verif = userDao.getVerificacionByUsuarioId(userId)
         val temas = userDao.getTemasByUsuarioId(userId)
