@@ -5,6 +5,7 @@ import com.example.pulzy.data.InMemoryBookingRepository
 import com.example.pulzy.data.InMemoryEventRepository
 import com.example.pulzy.data.InMemoryPaymentRepository
 import com.example.pulzy.model.ReservationStatus
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Date
@@ -15,7 +16,7 @@ class PaymentRepositoryTest {
         val payments: InMemoryPaymentRepository,
         val reservationId: String
     )
-    private fun fixture(clock: () -> Date = { Date() }): Fixture {
+    private suspend fun fixture(clock: () -> Date = { Date() }): Fixture {
         val events = InMemoryEventRepository()
         val event = events.createEvent("u", "Pago", "Música", Date(System.currentTimeMillis() + 86_400_000L),
             "Centro", "", null, 2, 1000)
@@ -25,7 +26,7 @@ class PaymentRepositoryTest {
         return Fixture(bookings, InMemoryPaymentRepository(bookings, clock), reservation.id)
     }
 
-    @Test fun partialAndFullPaymentsConfirmReservationAndIssueReceipts() {
+    @Test fun partialAndFullPaymentsConfirmReservationAndIssueReceipts() = runBlocking {
         val f = fixture()
         val a = f.payments.register("u", f.reservationId, "ref-a", 400)
         assertEquals(ReservationStatus.PENDING, f.bookings.state.value.reservations.single().status)
@@ -40,7 +41,7 @@ class PaymentRepositoryTest {
         expectFailure { f.payments.register("u", f.reservationId, "ref-c", 1) }
     }
 
-    @Test fun rejectsExcessDuplicateAndRejectedPaymentCanBeReplaced() {
+    @Test fun rejectsExcessDuplicateAndRejectedPaymentCanBeReplaced() = runBlocking {
         val f = fixture()
         val a = f.payments.register("u", f.reservationId, "Referencia", 700)
         expectFailure { f.payments.register("u", f.reservationId, "referencia", 100) }
@@ -51,7 +52,7 @@ class PaymentRepositoryTest {
         expectFailure { f.payments.confirm("other", b.id) }
     }
 
-    @Test fun expiredOrCanceledReservationCannotBePaid() {
+    @Test fun expiredOrCanceledReservationCannotBePaid() = runBlocking {
         var now = Date()
         val f = fixture { now }
         val registered = f.payments.register("u", f.reservationId, "ref", 1000)
@@ -63,7 +64,7 @@ class PaymentRepositoryTest {
         expectFailure { g.payments.register("u", g.reservationId, "canceled", 100) }
     }
 
-    private fun expectFailure(block: () -> Unit) {
+    private suspend fun expectFailure(block: suspend () -> Unit) {
         try { block(); fail("Se esperaba rechazo") } catch (_: ExpectedFailure) {}
     }
 }

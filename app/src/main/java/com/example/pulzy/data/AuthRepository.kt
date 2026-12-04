@@ -10,17 +10,17 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
 interface ProfileRepository {
-    fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): PerfilCuenta
-    fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta
-    fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta
+    suspend fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): PerfilCuenta
+    suspend fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta
+    suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta
 }
 
 interface AuthRepository : ProfileRepository {
     suspend fun register(correo: String, password: String, nombre: String, universidad: String, temas: Set<String>): PerfilCuenta
     suspend fun login(correo: String, password: String): PerfilCuenta
-    fun logout()
-    val currentUser: PerfilCuenta?
-    fun findUserById(id: String): PerfilCuenta?
+    suspend fun logout()
+    val currentUser: kotlinx.coroutines.flow.Flow<PerfilCuenta?>
+    suspend fun findUserById(id: String): PerfilCuenta?
 }
 
 class ExpectedFailure(message: String) : IllegalArgumentException(message)
@@ -28,8 +28,10 @@ class ExpectedFailure(message: String) : IllegalArgumentException(message)
 class InMemoryAuthRepository : AuthRepository {
     private class Account(val user: PerfilCuenta, val salt: ByteArray, val hash: ByteArray)
     private val accounts = mutableMapOf<String, Account>()
-    override var currentUser: PerfilCuenta? = null
-        private set
+    private val _currentUser = kotlinx.coroutines.flow.MutableStateFlow<PerfilCuenta?>(null)
+    override val currentUser: kotlinx.coroutines.flow.Flow<PerfilCuenta?> = _currentUser
+
+    val currentUserValue: PerfilCuenta? get() = _currentUser.value
 
     override suspend fun register(
         correo: String, password: String, nombre: String, universidad: String, temas: Set<String>
@@ -49,7 +51,7 @@ class InMemoryAuthRepository : AuthRepository {
         synchronized(accounts) {
             if (accounts.containsKey(normalized)) throw ExpectedFailure("Este correo ya está registrado.")
             accounts[normalized] = Account(user, salt, hash)
-            currentUser = user
+            _currentUser.value = user
         }
         return user
     }
@@ -64,33 +66,33 @@ class InMemoryAuthRepository : AuthRepository {
         if (account == null || !java.security.MessageDigest.isEqual(account.hash, hash)) {
             throw ExpectedFailure("Correo o contraseña incorrectos.")
         }
-        currentUser = account.user
+        _currentUser.value = account.user
         return account.user
     }
 
-    override fun logout() { currentUser = null }
+    override suspend fun logout() { _currentUser.value = null }
 
-    override fun findUserById(id: String): PerfilCuenta? = synchronized(accounts) {
+    override suspend fun findUserById(id: String): PerfilCuenta? = synchronized(accounts) {
         accounts.values.firstOrNull { it.user.id == id }?.user
     }
 
     private fun replaceCurrent(transform: (PerfilCuenta) -> PerfilCuenta): PerfilCuenta = synchronized(accounts) {
-        val current = currentUser ?: throw ExpectedFailure("Inicia sesión para editar tu perfil.")
+        val current = _currentUser.value ?: throw ExpectedFailure("Inicia sesión para editar tu perfil.")
         val account = accounts[current.correo] ?: throw ExpectedFailure("No se encontró la cuenta.")
         val updated = transform(account.user)
         accounts[current.correo] = Account(updated, account.salt, account.hash)
-        currentUser = updated
+        _currentUser.value = updated
         updated
     }
 
-    override fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): PerfilCuenta =
+    override suspend fun updateProfile(userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>): PerfilCuenta =
         replaceCurrent { user ->
             if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
             if (nombre.isBlank()) throw ExpectedFailure("El nombre no puede estar vacío.")
             user.copy(nombre = nombre.trim(), universidad = universidad.trim(), fotoUri = fotoUri, temas = temas)
         }
 
-    override fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta =
+    override suspend fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta =
         replaceCurrent { user ->
             if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
             val email = correoUniversitario.trim().lowercase(Locale.ROOT)
@@ -99,7 +101,7 @@ class InMemoryAuthRepository : AuthRepository {
             user.copy(correoUniversitario = email, verificacion = VerificationStatus.PENDING)
         }
 
-    override fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta =
+    override suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta =
         replaceCurrent { user ->
             if (user.id != userId) throw ExpectedFailure("No tienes permiso para editar este perfil.")
             if (user.verificacion != VerificationStatus.PENDING) throw ExpectedFailure("No hay una solicitud pendiente.")

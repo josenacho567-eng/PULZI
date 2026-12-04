@@ -71,10 +71,11 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Base de datos local (Room)
+    // Base de datos local (Room) y sesión (DataStore)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     testImplementation(libs.junit)

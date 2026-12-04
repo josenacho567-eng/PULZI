@@ -36,7 +36,7 @@ data class PagoEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     @ColumnInfo(name = "reserva_id") val reservaId: String,
     @ColumnInfo(name = "pagador_id") val pagadorId: String,
-    @ColumnInfo(name = "referencia") val referencia: String,
+    @ColumnInfo(name = "referencia", collate = ColumnInfo.NOCASE) val referencia: String,
     @ColumnInfo(name = "monto_centavos") val montoCentavos: Int,
     @ColumnInfo(name = "estado") val estado: PaymentStatus = PaymentStatus.REGISTERED
 )

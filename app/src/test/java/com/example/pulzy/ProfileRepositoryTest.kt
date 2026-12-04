@@ -32,7 +32,7 @@ class ProfileRepositoryTest {
         expectFailure { repo.reviewVerification(user.id, true) }
     }
 
-    private fun expectFailure(block: () -> Unit) {
+    private suspend fun expectFailure(block: suspend () -> Unit) {
         try { block(); fail("Se esperaba rechazo") } catch (_: ExpectedFailure) {}
     }
 }

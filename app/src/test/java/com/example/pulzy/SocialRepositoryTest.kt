@@ -4,6 +4,7 @@ import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.InMemorySocialRepository
 import com.example.pulzy.model.ConnectionStatus
 import com.example.pulzy.model.InviteStatus
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -11,7 +12,7 @@ class SocialRepositoryTest {
     private val users = setOf("ana", "beto", "cami")
     private fun repo() = InMemorySocialRepository({ it in users })
 
-    @Test fun groupInvitationsHaveUniqueIdsAndRequireRecipient() {
+    @Test fun groupInvitationsHaveUniqueIdsAndRequireRecipient() = runBlocking {
         val repo = repo()
         val group = repo.createGroup("ana", "Música")
         val invite = repo.invite("ana", group.id, "beto")
@@ -24,7 +25,7 @@ class SocialRepositoryTest {
         assertNotEquals(group.id, invite.id)
     }
 
-    @Test fun chatOnlyWorksForAcceptedUnblockedConnection() {
+    @Test fun chatOnlyWorksForAcceptedUnblockedConnection() = runBlocking {
         val repo = repo()
         val connection = repo.requestConnection("ana", "beto")
         expectFailure { repo.sendMessage("ana", connection.id, "Hola") }
@@ -39,7 +40,7 @@ class SocialRepositoryTest {
         expectFailure { repo.requestConnection("beto", "ana") }
     }
 
-    @Test fun momentsAndCommentsValidateContent() {
+    @Test fun momentsAndCommentsValidateContent() = runBlocking {
         val repo = repo()
         expectFailure { repo.postMoment("ana", " ") }
         val moment = repo.postMoment("ana", "En el concierto")
@@ -51,7 +52,7 @@ class SocialRepositoryTest {
         expectFailure { repo.postMoment("desconocido", "Hola") }
     }
 
-    private fun expectFailure(block: () -> Unit) {
+    private suspend fun expectFailure(block: suspend () -> Unit) {
         try { block(); fail("Se esperaba rechazo") } catch (_: ExpectedFailure) {}
     }
 }

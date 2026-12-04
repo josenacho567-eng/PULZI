@@ -14,7 +14,7 @@ import java.util.UUID
 )
 data class UsuarioEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
-    @ColumnInfo(name = "correo") val correo: String,
+    @ColumnInfo(name = "correo", collate = ColumnInfo.NOCASE) val correo: String,
     @ColumnInfo(name = "nombre") val nombre: String,
     @ColumnInfo(name = "universidad") val universidad: String,
     @ColumnInfo(name = "foto_uri") val fotoUri: String? = null,

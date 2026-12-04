@@ -5,16 +5,17 @@ import com.example.pulzy.data.InMemoryBookingRepository
 import com.example.pulzy.data.InMemoryEventRepository
 import com.example.pulzy.model.Attendance
 import com.example.pulzy.model.ReservationStatus
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.util.Date
 
 class BookingRepositoryTest {
-    private fun event(repo: InMemoryEventRepository, capacity: Int = 2, price: Int = 0) =
+    private suspend fun event(repo: InMemoryEventRepository, capacity: Int = 2, price: Int = 0) =
         repo.createEvent("owner", "Encuentro", "Música", Date(System.currentTimeMillis() + 86_400_000L),
             "Centro", "", null, capacity, price)
 
-    @Test fun createsPlanRespondsAndConfirmsFreeReservation() {
+    @Test fun createsPlanRespondsAndConfirmsFreeReservation() = runBlocking {
         val events = InMemoryEventRepository()
         val e = event(events)
         val bookings = InMemoryBookingRepository(events)
@@ -28,7 +29,7 @@ class BookingRepositoryTest {
         expectFailure { bookings.reserve("owner", plan.id) }
     }
 
-    @Test fun capacityDuplicateAndCancellation() {
+    @Test fun capacityDuplicateAndCancellation() = runBlocking {
         val events = InMemoryEventRepository()
         val e = event(events, capacity = 1, price = 500)
         val bookings = InMemoryBookingRepository(events)
@@ -41,7 +42,7 @@ class BookingRepositoryTest {
         assertEquals(ReservationStatus.PENDING, bookings.reserve("b", second.id).status)
     }
 
-    @Test fun closedPastAndRepeatedParticipantRejected() {
+    @Test fun closedPastAndRepeatedParticipantRejected() = runBlocking {
         val events = InMemoryEventRepository()
         val e = event(events)
         val bookings = InMemoryBookingRepository(events)
@@ -61,7 +62,7 @@ class BookingRepositoryTest {
         expectFailure { laterBookings.reserve("c", plan.id) }
     }
 
-    private fun expectFailure(block: () -> Unit) {
+    private suspend fun expectFailure(block: suspend () -> Unit) {
         try { block(); fail("Se esperaba rechazo") } catch (_: ExpectedFailure) {}
     }
 }
