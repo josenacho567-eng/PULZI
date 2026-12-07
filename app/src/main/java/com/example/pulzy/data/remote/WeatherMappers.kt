@@ -40,7 +40,8 @@ fun WeatherDto.toDomain(): WeatherSnapshot {
                     maxTemperature = max,
                     minTemperature = min,
                     rainProbability = rainProb,
-                    condition = condition
+                    condition = condition,
+                    precipitationSum = d.precipitationSum.getOrNull(i)
                 )
             } catch (_: DateTimeParseException) {
                 // Descarta entradas con fechas no parseables

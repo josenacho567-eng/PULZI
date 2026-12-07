@@ -4,8 +4,11 @@ import com.example.pulzy.data.remote.CurrentDto
 import com.example.pulzy.data.remote.DailyDto
 import com.example.pulzy.data.remote.WeatherApiService
 import com.example.pulzy.data.remote.WeatherDto
+import com.example.pulzy.data.remote.toDomain
 import com.example.pulzy.data.repository.WeatherRepositoryImpl
 import java.io.IOException
+import java.time.LocalDate
+import java.time.ZoneId
 import kotlinx.coroutines.test.runTest
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
@@ -28,7 +31,8 @@ class WeatherRepositoryCacheAndErrorTest {
             current: String,
             daily: String,
             hourly: String,
-            forecastDays: Int
+            forecastDays: Int,
+            pastDays: Int
         ): WeatherDto {
             requestCount++
             exceptionToThrow?.let { throw it }
@@ -58,6 +62,18 @@ class WeatherRepositoryCacheAndErrorTest {
         val result2 = repository.getWeather()
         assertTrue(result2.isSuccess)
         assertEquals(1, fakeApi.requestCount)
+    }
+
+    @Test
+    fun cacheExpiresAtLaPazMidnight() {
+        val repository = WeatherRepositoryImpl(FakeWeatherApiService())
+        val zone = ZoneId.of("America/La_Paz")
+        val yesterday = LocalDate.of(2026, 12, 6).atTime(23, 55).atZone(zone).toInstant().toEpochMilli()
+        val today = LocalDate.of(2026, 12, 7).atTime(0, 5).atZone(zone).toInstant().toEpochMilli()
+        repository.guardarClimaEnLocal(WeatherDto().toDomain(), yesterday)
+
+        assertTrue(repository.obtenerClimaDeLocal(yesterday + 60_000) != null)
+        assertTrue(repository.obtenerClimaDeLocal(today) == null)
     }
 
     @Test

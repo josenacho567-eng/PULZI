@@ -2,11 +2,14 @@ package com.example.pulzy.domain.model
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * Límite estricto de días de pronóstico disponibles (hoy + 4 días siguientes = 5 días en total).
  */
 const val WEATHER_FORECAST_DAYS_LIMIT = 5
+const val WEATHER_PAST_DAYS_LIMIT = 2
+val WEATHER_ZONE: ZoneId = ZoneId.of("America/La_Paz")
 
 /**
  * Representación de los estados meteorológicos de WMO (World Meteorological Organization).
@@ -58,7 +61,8 @@ data class DayForecast(
     val maxTemperature: Double,
     val minTemperature: Double,
     val rainProbability: Int?,
-    val condition: WeatherCondition
+    val condition: WeatherCondition,
+    val precipitationSum: Double? = null
 )
 
 /**
@@ -79,12 +83,12 @@ data class WeatherSnapshot(
     val hourly: Map<LocalDateTime, HourForecast> = emptyMap()
 ) {
     /**
-     * Retorna el pronóstico para [date] ÚNICAMENTE si está dentro del rango permitido [hoy, hoy + 4 días].
-     * Para cualquier fecha fuera del rango (pasada o > hoy + 4), retorna null.
+     * Retorna el clima diario para [date] entre anteayer y hoy + 4 días.
      */
-    fun forecastFor(date: LocalDate, today: LocalDate = LocalDate.now()): DayForecast? {
+    fun forecastFor(date: LocalDate, today: LocalDate = LocalDate.now(WEATHER_ZONE)): DayForecast? {
+        val minDate = today.minusDays(WEATHER_PAST_DAYS_LIMIT.toLong())
         val maxDate = today.plusDays((WEATHER_FORECAST_DAYS_LIMIT - 1).toLong())
-        if (date.isBefore(today) || date.isAfter(maxDate)) {
+        if (date.isBefore(minDate) || date.isAfter(maxDate)) {
             return null
         }
         return daily[date]

@@ -3,8 +3,10 @@ package com.example.pulzy.data.repository
 import com.example.pulzy.data.remote.WeatherApiService
 import com.example.pulzy.data.remote.toDomain
 import com.example.pulzy.domain.model.WeatherSnapshot
+import com.example.pulzy.domain.model.WEATHER_ZONE
 import com.example.pulzy.domain.repository.WeatherRepository
 import java.io.IOException
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +65,11 @@ class WeatherRepositoryImpl(
 
     fun obtenerClimaDeLocal(ahoraMillis: Long = System.currentTimeMillis()): WeatherSnapshot? {
         val currentCache = cache.get() ?: return null
-        return if ((ahoraMillis - currentCache.timestamp) < TTL_MILLIS) {
+        val cacheDate = Instant.ofEpochMilli(currentCache.timestamp).atZone(WEATHER_ZONE).toLocalDate()
+        val currentDate = Instant.ofEpochMilli(ahoraMillis).atZone(WEATHER_ZONE).toLocalDate()
+        return if (ahoraMillis >= currentCache.timestamp &&
+            ahoraMillis - currentCache.timestamp < TTL_MILLIS && cacheDate == currentDate
+        ) {
             currentCache.snapshot
         } else {
             null

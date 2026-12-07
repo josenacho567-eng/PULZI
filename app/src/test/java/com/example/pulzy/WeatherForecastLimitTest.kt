@@ -19,7 +19,9 @@ class WeatherForecastLimitTest {
         val day3 = today.plusDays(3)
         val day4 = today.plusDays(4) // Límite de 5 días (hoy + 4)
         val day5 = today.plusDays(5) // Fuera de rango
-        val yesterday = today.minusDays(1) // Fuera de rango (pasada)
+        val yesterday = today.minusDays(1)
+        val dayBeforeYesterday = today.minusDays(2)
+        val threeDaysAgo = today.minusDays(3)
 
         val dummyForecast = DayForecast(
             maxTemperature = 18.0,
@@ -29,6 +31,8 @@ class WeatherForecastLimitTest {
         )
 
         val dailyMap = mapOf(
+            threeDaysAgo to dummyForecast,
+            dayBeforeYesterday to dummyForecast,
             yesterday to dummyForecast,
             day0 to dummyForecast,
             day1 to dummyForecast,
@@ -45,7 +49,9 @@ class WeatherForecastLimitTest {
         assertNotNull("Hoy + 1 debe retornar pronóstico", snapshot.forecastFor(day1, today = today))
         assertNotNull("Hoy + 4 debe retornar pronóstico", snapshot.forecastFor(day4, today = today))
 
-        assertNull("Ayer (pasado) debe retornar null", snapshot.forecastFor(yesterday, today = today))
+        assertNotNull("Ayer debe retornar clima", snapshot.forecastFor(yesterday, today = today))
+        assertNotNull("Anteayer debe retornar clima", snapshot.forecastFor(dayBeforeYesterday, today = today))
+        assertNull("Hace 3 días debe retornar null", snapshot.forecastFor(threeDaysAgo, today = today))
         assertNull("Hoy + 5 (más lejano) debe retornar null", snapshot.forecastFor(day5, today = today))
     }
 }

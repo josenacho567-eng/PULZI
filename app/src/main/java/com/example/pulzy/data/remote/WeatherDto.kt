@@ -27,7 +27,8 @@ data class DailyDto(
     @SerialName("weather_code") val weatherCode: List<Int?> = emptyList(),
     @SerialName("temperature_2m_max") val temperature2mMax: List<Double?> = emptyList(),
     @SerialName("temperature_2m_min") val temperature2mMin: List<Double?> = emptyList(),
-    @SerialName("precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList()
+    @SerialName("precipitation_probability_max") val precipitationProbabilityMax: List<Int?> = emptyList(),
+    @SerialName("precipitation_sum") val precipitationSum: List<Double?> = emptyList()
 )
 
 @Serializable

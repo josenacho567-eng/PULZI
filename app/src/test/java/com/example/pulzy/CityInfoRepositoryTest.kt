@@ -27,7 +27,8 @@ class CityInfoRepositoryTest {
             current: String,
             daily: String,
             hourly: String,
-            forecastDays: Int
+            forecastDays: Int,
+            pastDays: Int
         ): WeatherDto {
             calls++
             failure?.let { throw it }

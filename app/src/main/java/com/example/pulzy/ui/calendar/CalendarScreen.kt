@@ -43,6 +43,9 @@ import androidx.compose.ui.unit.sp
 import com.example.pulzy.domain.model.DayForecast
 import com.example.pulzy.domain.model.Holiday
 import com.example.pulzy.domain.model.WeatherSnapshot
+import com.example.pulzy.domain.model.WEATHER_ZONE
+import com.example.pulzy.domain.model.WEATHER_PAST_DAYS_LIMIT
+import com.example.pulzy.domain.model.WEATHER_FORECAST_DAYS_LIMIT
 import kotlin.math.roundToInt
 import com.example.pulzy.ui.PulziIcons
 import com.example.pulzy.ui.theme.Ink
@@ -218,13 +221,16 @@ fun CalendarScreen(
                 TarjeFeriadoSeleccionado(holiday = holiday)
             }
 
-            // Pronóstico del clima o aviso de límite de 5 días para el día seleccionado
+            // Clima reciente o pronóstico para el día seleccionado.
             uiState.selectedDay?.let { selectedDate ->
-                val forecast = weatherSnapshot?.forecastFor(selectedDate)
+                val today = LocalDate.now(WEATHER_ZONE)
+                val forecast = weatherSnapshot?.forecastFor(selectedDate, today)
                 if (forecast != null) {
-                    TarjetaClimaSeleccionado(forecast = forecast)
+                    TarjetaClimaSeleccionado(forecast = forecast, isPast = selectedDate.isBefore(today))
                 } else {
-                    TarjetaClimaFueraDeRango()
+                    val inRange = !selectedDate.isBefore(today.minusDays(WEATHER_PAST_DAYS_LIMIT.toLong())) &&
+                        !selectedDate.isAfter(today.plusDays((WEATHER_FORECAST_DAYS_LIMIT - 1).toLong()))
+                    TarjetaClimaFueraDeRango(inRange = inRange)
                 }
             }
         }
@@ -513,7 +519,7 @@ private fun TarjeFeriadoSeleccionado(holiday: Holiday) {
 }
 
 @Composable
-private fun TarjetaClimaSeleccionado(forecast: DayForecast) {
+private fun TarjetaClimaSeleccionado(forecast: DayForecast, isPast: Boolean) {
     Card(
         colors = CardDefaults.cardColors(
             containerColor = Color.White
@@ -533,13 +539,13 @@ private fun TarjetaClimaSeleccionado(forecast: DayForecast) {
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Pronóstico clima: ${forecast.condition.label}",
+                    text = "${if (isPast) "Clima pasado (estimado)" else "Pronóstico clima"}: ${forecast.condition.label}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = Ink
                 )
                 Text(
-                    text = "Máx ${forecast.maxTemperature.roundToInt()}° / Mín ${forecast.minTemperature.roundToInt()}°${forecast.rainProbability?.let { " · 🌧 $it% prob. lluvia" } ?: ""}",
+                    text = "Máx ${forecast.maxTemperature.roundToInt()}° / Mín ${forecast.minTemperature.roundToInt()}°${if (isPast) forecast.precipitationSum?.let { " · 🌧 $it mm precipitación" } ?: "" else forecast.rainProbability?.let { " · 🌧 $it% prob. lluvia" } ?: ""}",
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted
                 )
@@ -549,13 +555,13 @@ private fun TarjetaClimaSeleccionado(forecast: DayForecast) {
 }
 
 @Composable
-private fun TarjetaClimaFueraDeRango() {
+private fun TarjetaClimaFueraDeRango(inRange: Boolean) {
     Surface(
         color = Color.Transparent,
         modifier = Modifier.fillMaxWidth()
     ) {
         Text(
-            text = "El pronóstico está disponible solo para los próximos 5 días",
+            text = if (inRange) "Clima no disponible para este día" else "Clima disponible desde hace 2 días hasta los próximos 5 días",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
             textAlign = TextAlign.Center,

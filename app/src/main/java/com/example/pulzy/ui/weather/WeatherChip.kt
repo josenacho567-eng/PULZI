@@ -29,6 +29,7 @@ import com.example.pulzy.domain.model.CurrentWeather
 import com.example.pulzy.domain.model.DayForecast
 import com.example.pulzy.domain.model.WeatherCondition
 import com.example.pulzy.domain.model.WeatherSnapshot
+import com.example.pulzy.domain.model.WEATHER_ZONE
 import com.example.pulzy.ui.PulziIcons
 import com.example.pulzy.ui.theme.Ink
 import com.example.pulzy.ui.theme.Line
@@ -50,7 +51,7 @@ fun WeatherChip(
     modifier: Modifier = Modifier
 ) {
     val current = weather?.current ?: return
-    val todayForecast = remember(weather) { weather.forecastFor(LocalDate.now()) }
+    val todayForecast = remember(weather) { weather.forecastFor(LocalDate.now(WEATHER_ZONE)) }
 
     val rainProb = todayForecast?.rainProbability ?: 0
     val temp = current.temperature

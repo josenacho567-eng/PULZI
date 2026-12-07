@@ -2,6 +2,8 @@ package com.example.pulzy
 
 import com.example.pulzy.data.remote.RetrofitClient
 import com.example.pulzy.data.remote.WeatherDto
+import com.example.pulzy.data.remote.toDomain
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -23,7 +25,8 @@ class WeatherDtoMappingTest {
                 "weather_code": [1],
                 "temperature_2m_max": [18.0],
                 "temperature_2m_min": [5.0],
-                "precipitation_probability_max": [null]
+                "precipitation_probability_max": [null],
+                "precipitation_sum": [2.4]
               },
               "hourly": {
                 "time": ["2025-03-28T12:00"],
@@ -43,6 +46,7 @@ class WeatherDtoMappingTest {
         assertNotNull(dto.daily)
         assertEquals(1, dto.daily?.time?.size)
         assertNull(dto.daily?.precipitationProbabilityMax?.get(0))
+        assertEquals(2.4, dto.toDomain().daily[LocalDate.of(2025, 3, 28)]?.precipitationSum ?: 0.0, 0.001)
 
         assertNotNull(dto.hourly)
         assertEquals(1, dto.hourly?.time?.size)
