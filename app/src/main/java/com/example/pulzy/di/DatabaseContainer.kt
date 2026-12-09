@@ -14,7 +14,7 @@ import com.example.pulzy.data.local.dao.PaymentDao
 import com.example.pulzy.data.local.dao.SocialDao
 import com.example.pulzy.data.local.dao.UserDao
 import com.example.pulzy.data.local.dao.VenueDao
-import com.example.pulzy.data.repository.RoomAuthRepository
+import com.example.pulzy.data.repository.FirebaseAuthRepository
 import com.example.pulzy.data.repository.RoomBookingRepository
 import com.example.pulzy.data.repository.RoomEventRepository
 import com.example.pulzy.data.repository.RoomPaymentRepository
@@ -60,7 +60,7 @@ object DatabaseContainer {
             .also { hybridSocial = it }
 
     fun authRepository(context: Context): AuthRepository {
-        return RoomAuthRepository(userDao(context), sessionDataStore(context))
+        return FirebaseAuthRepository(userDao(context), sessionDataStore(context))
     }
 
     fun eventRepository(context: Context): EventRepository {
