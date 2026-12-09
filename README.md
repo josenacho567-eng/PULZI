@@ -39,6 +39,27 @@ Pantalla Compose <-- ViewModel por función (AndroidViewModel + StateFlow)
 - Pagos simulados con referencias únicas (sin distinción de mayúsculas/minúsculas), confirmación o rechazo y comprobantes.
 - Grupos, invitaciones, conexiones, chat entre conexiones aceptadas y momentos con comentarios.
 
+## SQLite Cloud (migración progresiva)
+
+`DatabaseContainer` inyecta adaptadores híbridos de usuario, evento, establecimiento y social en los repositorios existentes. Los DAO de Room permanecen disponibles para transacciones, pruebas y operaciones que no tienen endpoint. No se cambia el esquema local.
+
+- Las lecturas usan primero Room. Si una cuenta falta, se importa desde Cloud junto con credencial, verificación, temas y guardados; las escrituras locales de esa importación son una transacción. Los Flow siguen observando Room.
+- La lista y el detalle de eventos se consultan en Cloud. Crear o actualizar eventos también escribe en Cloud; el catálogo de temas se consulta mediante `get_todos_temas`.
+- El registro llama a `registrar_usuario_completo`, que agrupa usuario, credencial y temas en Cloud; después actualiza la copia local y guarda la sesión en DataStore. La escritura de Cloud y la copia de Room no forman una sola transacción.
+- Crear/actualizar eventos, guardar/quitar favoritos, crear establecimientos/accesos y actualizar perfil, verificación e intereses usan ahora sus funciones Cloud además de la copia local. Las listas de establecimientos, momentos y comentarios se consultan en Cloud al suscribirse y se actualizan tras escrituras desde esta instancia de la app. Las demás operaciones siguen en Room.
+- La lista de favoritos del usuario actual se consulta en Cloud y se refresca después de guardar o quitar un evento en esta instancia. El perfil y otros datos aún usan Room; no hay sincronización automática de cambios hechos por otro dispositivo.
+- `insert_temas` está disponible en el adaptador; la carga inicial de temas continúa siendo local para no subir datos de demostración al servidor.
+
+### Contrato HTTP pendiente de validar con las funciones desplegadas
+
+La consulta proporcionada (`SELECT * FROM usuarios WHERE id = $id`) confirma el parámetro `id`. La integración asume **POST con JSON**: `{"id":"…"}` para búsquedas por ID y `{"correo":"…"}` para correo. Una respuesta real confirmó el envoltorio `data` y `metadata`; `data: []` se interpreta como ausencia de registros. Una respuesta real de `get_usuario_by_id` confirmó una fila de usuario con los nombres de columna de `UsuarioDto`. La respuesta de los INSERT aún no está confirmada. Las listas de temas y guardados aceptan cadenas o filas con `nombre`/`evento_id`.
+
+Los INSERT envían columnas en snake_case; temas usa `{"temas":[{"id":"…","nombre":"…"}]}`. `hash` y `sal` se serializan como arrays de bytes con signo (-128 a 127), incluso en `registrar_usuario_completo`. El YAML deja sin definir su formato BLOB; debe confirmarse si la función espera esos arrays, Base64 o hexadecimal. También falta confirmar respuestas y autenticación; estas suposiciones están concentradas en `SqliteCloudApi`, DTO y `SqliteCloudDataSource`.
+
+`SQLITE_CLOUD_TOKEN` en `local.properties` configura el parámetro de consulta `apikey` descrito en OpenAPI. Sin él no se añade la clave. El cliente no reutiliza la clave de LatLng ni registra cuerpos con credenciales. No colocar claves administrativas en el APK; esta opción solo corresponde a un token permitido para clientes.
+
+Las funciones adicionales del YAML 1.1.0 están enumeradas en `CloudFunction` y disponibles mediante `SqliteCloudDataSource.execute`. El YAML revisado añadió actualizar usuario/verificación y listar momentos, comentarios y establecimientos. El YAML más reciente incluye `get_todos_temas` y las cinco operaciones atómicas solicitadas. La pantalla obtiene los guardados del perfil del usuario actual, que consulta Cloud, sin una consulta global de favoritos. Registro, creación de plan y grupo, aceptación de invitación y confirmación de pago ya invocan sus funciones atómicas, pero los repositorios aún actualizan Room como copia local y varias lecturas y escrituras siguen siendo locales. Por tanto, la app todavía no está migrada completamente. Para añadir más funciones: mapear su respuesta, implementar la operación en el repositorio y reemplazar la dependencia local correspondiente. Las pruebas con MockWebServer verifican el contrato asumido; no validan el servidor real.
+
 ## Verificación
 
 - Compilación y pruebas unitarias locales:
