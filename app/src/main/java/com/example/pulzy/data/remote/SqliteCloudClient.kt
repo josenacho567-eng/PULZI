@@ -23,7 +23,15 @@ object SqliteCloudClient {
                     request.url(chain.request().url.newBuilder()
                         .addQueryParameter("apikey", BuildConfig.SQLITE_CLOUD_TOKEN).build())
                 }
-                chain.proceed(request.build())
+                val response = chain.proceed(request.build())
+                if (BuildConfig.DEBUG && !response.isSuccessful) {
+                    // Solo la ruta fija de la función; nunca query, cuerpos ni cabeceras.
+                    android.util.Log.e(
+                        "PulzyAuth",
+                        "SQLite Cloud: función=${response.request.url.encodedPath}; HTTP=${response.code}"
+                    )
+                }
+                response
             }.build()
         Retrofit.Builder()
             .baseUrl("https://crgko7wzdk.g1.gateway.sqlite.cloud/v2/functions/")
