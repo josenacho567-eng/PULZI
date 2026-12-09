@@ -14,6 +14,10 @@ data class Usuario(
     val preferencias: List<PreferenciaTema> = DemoEvents.catalogoTemas.take(3).map { PreferenciaTema(it.id, it) },
     val guardados: List<EventoGuardado> = emptyList(),
     val planes: List<Plan> = emptyList()
+    //Firebase
+    val uid: String,
+    val email: String
+
 ) {
     val fotoUri get() = fotoPerfil
     val temas get() = preferencias.filter { it.activa }.map { it.tema.nombre }.toSet()
