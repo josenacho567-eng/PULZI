@@ -27,6 +27,10 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        val sqliteCloudToken = localProperties.getProperty("SQLITE_CLOUD_TOKEN", "")
+            .replace("\\", "\\\\").replace("\"", "\\\"")
+        buildConfigField("String", "SQLITE_CLOUD_TOKEN", "\"$sqliteCloudToken\"")
+
         val latLngServerKey = localProperties.getProperty("LATLNG_SERVER_KEY", "")
         buildConfigField("String", "LATLNG_SERVER_KEY", "\"$latLngServerKey\"")
     }

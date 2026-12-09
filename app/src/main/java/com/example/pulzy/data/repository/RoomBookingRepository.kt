@@ -3,6 +3,7 @@ package com.example.pulzy.data.repository
 import com.example.pulzy.data.BookingRepository
 import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.local.PulziDatabase
+import com.example.pulzy.data.remote.SqliteCloudDataSource
 import com.example.pulzy.data.local.dao.BookingDao
 import com.example.pulzy.data.local.dao.EventDao
 import com.example.pulzy.data.local.dao.UserDao
@@ -30,7 +31,8 @@ class RoomBookingRepository(
     private val bookingDao: BookingDao = database.bookingDao(),
     private val eventDao: EventDao = database.eventDao(),
     private val userDao: UserDao = database.userDao(),
-    private val now: () -> Date = { Date() }
+    private val now: () -> Date = { Date() },
+    private val cloud: SqliteCloudDataSource? = null
 ) : BookingRepository {
 
     override fun observarPlanesDelUsuario(userId: String): Flow<List<PlanSalida>> {
@@ -279,6 +281,7 @@ class RoomBookingRepository(
         bookingDao.getParticipantesByPlanId(planId)
 
     private suspend fun guardarPlanEnBaseDeDatos(plan: PlanEntity, creador: PlanParticipanteEntity) {
+        cloud?.crearPlanConCreador(plan.id, plan.creadorId, plan.eventoId, plan.titulo, creador.asistencia.name)
         bookingDao.insertPlanAbort(plan)
         bookingDao.insertPlanParticipanteAbort(creador)
     }

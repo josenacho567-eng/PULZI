@@ -98,7 +98,7 @@ fun PulziApp(
     val pagosUiState by pagosViewModel.uiState.collectAsState()
     val socialUiState by socialViewModel.uiState.collectAsState()
     val usuario = state.usuario ?: remember { PerfilCuenta() }
-    val savedEventIds = eventStore.savedByUser[usuario.id].orEmpty()
+    val savedEventIds = usuario.eventosGuardados
 
     LaunchedEffect(Unit) {
         if (loading) {

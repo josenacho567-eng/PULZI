@@ -217,9 +217,8 @@ class RoomEventRepository(
 
     private fun observarEstadoEnBaseDeDatos() = combine(
         eventDao.observeEventos(),
-        venueDao.observeEstablecimientos(),
-        userDao.observeTodosEventosGuardados()
-    ) { eventosEntities, estEntities, guardadosEntities ->
+        venueDao.observeEstablecimientos()
+    ) { eventosEntities, estEntities ->
         val temasMap = userDao.getTodosTemas().associateBy { it.id }
 
         val events = eventosEntities.map { entity ->
@@ -232,14 +231,9 @@ class RoomEventRepository(
             estEntity.toDomain(accessList = accesos)
         }
 
-        val savedByUser = guardadosEntities
-            .groupBy({ it.usuarioId }, { it.eventoId })
-            .mapValues { it.value.toSet() }
-
         EventStoreState(
             events = events,
-            establishments = establishments,
-            savedByUser = savedByUser
+            establishments = establishments
         )
     }
 

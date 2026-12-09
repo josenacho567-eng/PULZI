@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteConstraintException
 import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.PaymentRepository
 import com.example.pulzy.data.local.PulziDatabase
+import com.example.pulzy.data.remote.SqliteCloudDataSource
 import com.example.pulzy.data.local.dao.BookingDao
 import com.example.pulzy.data.local.dao.PaymentDao
 import com.example.pulzy.data.local.entities.ComprobanteEntity
@@ -26,7 +27,8 @@ class RoomPaymentRepository(
     private val database: PulziDatabase,
     private val paymentDao: PaymentDao = database.paymentDao(),
     private val bookingDao: BookingDao = database.bookingDao(),
-    private val now: () -> Date = { Date() }
+    private val now: () -> Date = { Date() },
+    private val cloud: SqliteCloudDataSource? = null
 ) : PaymentRepository {
 
     override fun observarPagosDelUsuario(userId: String): Flow<List<Payment>> {
@@ -197,6 +199,10 @@ class RoomPaymentRepository(
         pagoActualizado: PagoEntity,
         comprobante: ComprobanteEntity
     ) {
+        cloud?.confirmarPagoConComprobante(
+            pagoActualizado.id, reservaActualizada.id, reservaActualizada.estado.name,
+            comprobante.id, comprobante.emitidoEnMillis
+        )
         bookingDao.updateReserva(reservaActualizada)
         paymentDao.updatePago(pagoActualizado)
         paymentDao.insertComprobante(comprobante)
