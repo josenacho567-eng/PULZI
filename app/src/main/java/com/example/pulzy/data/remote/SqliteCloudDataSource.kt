@@ -93,18 +93,24 @@ class SqliteCloudDataSource(private val api: SqliteCloudApi = SqliteCloudClient.
         credencial: CredencialEntity,
         temas: Set<String>
     ) {
-        execute(CloudFunction.REGISTRAR_USUARIO_COMPLETO, buildJsonObject {
+        execute(CloudFunction.INSERT_USUARIO_REGISTRO, buildJsonObject {
             put("usuario_id", usuario.id)
             put("correo", usuario.correo)
             put("nombre", usuario.nombre)
             put("universidad", usuario.universidad)
             put("foto_uri", usuario.fotoUri)
             put("correo_universitario", usuario.correoUniversitario)
+        })
+        execute(CloudFunction.INSERT_CREDENCIAL_REGISTRO, buildJsonObject {
             put("credencial_id", credencial.id)
+            put("usuario_id", usuario.id)
             put("hash", json.encodeToJsonElement(credencial.hash))
             put("sal", json.encodeToJsonElement(credencial.sal))
             put("algoritmo", credencial.algoritmo)
             put("iteraciones", credencial.iteraciones)
+        })
+        execute(CloudFunction.INSERT_USUARIO_TEMAS, buildJsonObject {
+            put("usuario_id", usuario.id)
             put("temas", json.encodeToJsonElement(temas.sorted()))
         })
     }

@@ -29,18 +29,45 @@ class SqliteCloudDataSourceTest {
     }
     @After fun cleanup() { server.shutdown() }
 
-    @Test fun atomicRegistrationUsesDocumentedBody() = runTest {
-        server.enqueue(MockResponse().setBody("""{"data":[],"metadata":{}}"""))
+    @Test fun registrationCallsThreeFunctionsInOrder() = runTest {
+        repeat(3) { server.enqueue(MockResponse().setBody("""{"data":[],"metadata":{}}""")) }
         val user = UsuarioEntity(id = "u1", correo = "a@b.com", nombre = "Ana", universidad = "UPB")
         val credential = CredencialEntity(id = "c1", usuarioId = "u1",
             hash = byteArrayOf(1, -1), sal = byteArrayOf(2), iteraciones = 100000)
         source.registrarUsuarioCompleto(user, credential, setOf("Cultura", "Música"))
-        val request = server.takeRequest()
-        assertEquals("/v2/functions/registrar_usuario_completo", request.path)
-        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
-        assertEquals("u1", body.getValue("usuario_id").jsonPrimitive.content)
-        assertEquals(listOf(1, -1), body.getValue("hash").jsonArray.map { it.jsonPrimitive.int })
-        assertEquals(listOf("Cultura", "Música"), body.getValue("temas").jsonArray.map { it.jsonPrimitive.content })
+
+        val userRequest = server.takeRequest()
+        assertEquals("/v2/functions/insert_usuario", userRequest.path)
+        val userBody = Json.parseToJsonElement(userRequest.body.readUtf8()).jsonObject
+        assertEquals("u1", userBody.getValue("usuario_id").jsonPrimitive.content)
+        assertEquals("a@b.com", userBody.getValue("correo").jsonPrimitive.content)
+
+        val credentialRequest = server.takeRequest()
+        assertEquals("/v2/functions/insert_credencial", credentialRequest.path)
+        val credentialBody = Json.parseToJsonElement(credentialRequest.body.readUtf8()).jsonObject
+        assertEquals("c1", credentialBody.getValue("credencial_id").jsonPrimitive.content)
+        assertEquals(listOf(1, -1), credentialBody.getValue("hash").jsonArray.map { it.jsonPrimitive.int })
+
+        val topicsRequest = server.takeRequest()
+        assertEquals("/v2/functions/insert_usuario_temas", topicsRequest.path)
+        val topicsBody = Json.parseToJsonElement(topicsRequest.body.readUtf8()).jsonObject
+        assertEquals("u1", topicsBody.getValue("usuario_id").jsonPrimitive.content)
+        assertEquals(listOf("Cultura", "Música"), topicsBody.getValue("temas").jsonArray.map { it.jsonPrimitive.content })
+    }
+
+    @Test fun registrationStopsAfterFailedStep() = runTest {
+        server.enqueue(MockResponse().setBody("""{"data":[],"metadata":{}}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"errors":[{"detail":"failed"}]}"""))
+        val user = UsuarioEntity(id = "u1", correo = "a@b.com", nombre = "Ana", universidad = "UPB")
+        val credential = CredencialEntity(id = "c1", usuarioId = "u1",
+            hash = byteArrayOf(1), sal = byteArrayOf(2), iteraciones = 100000)
+
+        try {
+            source.registrarUsuarioCompleto(user, credential, setOf("Música"))
+            fail("Se esperaba un error HTTP")
+        } catch (_: HttpException) {
+            assertEquals(2, server.requestCount)
+        }
     }
 
     @Test fun atomicOperationsUseDedicatedFunctions() = runTest {
@@ -145,6 +172,17 @@ class SqliteCloudDataSourceTest {
         assertEquals("/v2/functions/get_eventos_guardados_ids", saved.path)
         assertEquals(buildJsonObject { put("usuario_id", "u1") },
             Json.parseToJsonElement(saved.body.readUtf8()))
+    }
+
+    @Test fun eventBooleanColumnsAcceptSqliteIntegersAndJsonBooleans() = runTest {
+        for ((yes, no) in listOf("1" to "0", "true" to "false")) {
+            server.enqueue(MockResponse().setBody(
+                """{"data":[{"id":"e1","titulo":"Charla","organizador":"UPB","fecha_millis":1000,"lugar":"Auditorio","al_aire_libre":$yes,"inscripcion_cerrada":$no}]}"""))
+            val event = source.eventos().single()
+            assertTrue(event.alAireLibre)
+            assertFalse(event.inscripcionCerrada)
+            server.takeRequest()
+        }
     }
 
     @Test fun venueLookupMapsCloudRow() = runTest {
