@@ -137,6 +137,8 @@ fun PulziApp(
                     currentDestination = PulziDestination.Register
                 },
                 error = state.error,
+                info = state.info,
+                onForgotPassword = appViewModel::sendPasswordResetEmail,
                 busy = state.busy
             )
             PulziDestination.Register -> RegisterScreen(

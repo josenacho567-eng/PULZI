@@ -142,6 +142,14 @@ fun ProfileScreen(
                         fontSize = 13.sp,
                         color = Muted
                     )
+                    if (usuario.correo.isNotBlank()) {
+                        Text(
+                            text = usuario.correo,
+                            fontSize = 12.sp,
+                            color = Violet,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
 
                 Text("ID para invitaciones: ${usuario.id}", color = Muted, fontSize = 12.sp)
