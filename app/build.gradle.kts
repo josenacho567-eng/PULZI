@@ -97,8 +97,8 @@ dependencies {
     // Firebase Authentication. El BoM fija las versiones compatibles entre si (por eso firebase-auth no lleva version)
     implementation(platform("com.google.firebase:firebase-bom:33.7.0"))
     implementation("com.google.firebase:firebase-auth")
-// Permite usar .await() sobre las tareas (Task) de Firebase dentro de corrutinas
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.1")
+    // Misma versión que el resto de corrutinas del proyecto.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:${libs.versions.kotlinxCoroutines.get()}")
 }
 
 ksp {

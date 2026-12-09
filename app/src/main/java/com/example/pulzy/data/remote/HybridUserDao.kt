@@ -5,7 +5,8 @@ import com.example.pulzy.data.local.PulziDatabase
 import androidx.room.withTransaction
 import com.example.pulzy.data.local.entities.*
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -14,6 +15,7 @@ import kotlinx.coroutines.sync.withLock
  * Las lecturas locales tienen prioridad para no perder ediciones que la nube aún no puede guardar.
  * Las escrituras remotas se confirman antes de escribir localmente; los errores se propagan.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class HybridUserDao(
     private val database: PulziDatabase,
     private val remote: SqliteCloudDataSource
@@ -27,12 +29,10 @@ class HybridUserDao(
         return importMutex.withLock {
             local.getUsuarioById(user.id)?.let { return@withLock it }
             // Primero reunir respuestas: un fallo de red no deja una cuenta importada a medias.
-            val credential = remote.credencial(user.id)
             val verification = remote.verificacion(user.id)
             val topics = remote.temas(user.id)
             database.withTransaction {
                 local.upsertUsuario(user)
-                credential?.let { local.insertCredencial(it) }
                 verification?.let { local.insertVerificacion(it) }
                 val existing = local.getTodosTemas().map { it.nombre.lowercase() }.toSet()
                 local.insertTemas(topics.distinctBy { it.lowercase() }
@@ -106,7 +106,9 @@ class HybridUserDao(
     override suspend fun getTodosTemas() = remote.todosTemas()
     override suspend fun getEventosGuardadosIds(usuarioId: String) = remote.guardados(usuarioId)
     override fun observeEventosGuardadosIds(usuarioId: String) =
-        savedRefresh.map { remote.guardados(usuarioId) }
+        savedRefresh.flatMapLatest {
+            remoteSnapshotFlow(emptyList<String>()) { remote.guardados(usuarioId) }
+        }
     override fun observeTodosEventosGuardados() = local.observeTodosEventosGuardados()
     override suspend fun insertEventoGuardado(guardado: EventoGuardadoEntity) {
         remote.insertGuardado(guardado)

@@ -10,24 +10,18 @@ import com.example.pulzy.data.local.mappers.toDomain
 import com.example.pulzy.model.PerfilCuenta
 import com.example.pulzy.model.VerificationStatus
 import com.google.firebase.FirebaseNetworkException
-import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
@@ -36,233 +30,218 @@ import java.util.UUID
 class FirebaseAuthRepository(
     private val userDao: UserDao,
     private val sessionDataStore: SessionDataStore? = null,
-    private val auth: FirebaseAuth = FirebaseAuth.getInstance()
+    private val identitySource: IdentitySource = FirebaseIdentitySource(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) : AuthRepository {
+    private val operations = Mutex()
+    private val provisioning = MutableStateFlow(false)
 
-    /** Usuario autenticado síncronamente en Firebase, o null si no hay sesión. */
-    fun currentFirebaseUser(): FirebaseUser? = auth.currentUser
-
-    /** Emite el perfil cada vez que se inicia o cierra sesión en Firebase (null = sin sesión). */
-    override val currentUser: Flow<PerfilCuenta?> = observarSesionFirebase().flatMapLatest { fbUser ->
-        if (fbUser == null) {
-            sessionDataStore?.clearSession()
-            flowOf(null)
-        } else {
-            sessionDataStore?.saveUserId(fbUser.uid)
-            observarPerfil(fbUser)
+    // Firebase inicia sesión al crear una cuenta. No publicar ese estado hasta guardar su perfil.
+    override val currentUser: Flow<PerfilCuenta?> =
+        combine(identitySource.identities, provisioning) { identity, pending ->
+            if (pending) null else identity
+        }.distinctUntilChanged().flatMapLatest { identity ->
+            flow {
+                if (identity == null) {
+                    sessionDataStore?.clearSession()
+                    emit(null)
+                } else {
+                    operations.withLock {
+                        withContext(ioDispatcher) { ensureProfile(identity) }
+                    }
+                    if (identitySource.currentIdentity?.id == identity.id) {
+                        sessionDataStore?.saveUserId(identity.id)
+                        emitAll(observeProfile(identity.id))
+                    } else {
+                        emit(null)
+                    }
+                }
+            }.catch { error ->
+                if (error is CancellationException) throw error
+                // Un fallo al restaurar no deja una sesión provisional ni mata el collector.
+                clearSession()
+                emit(null)
+            }
         }
-    }
 
     override suspend fun register(
-        correo: String,
-        password: String,
-        nombre: String,
-        universidad: String,
-        temas: Set<String>
+        correo: String, password: String, nombre: String,
+        universidad: String, temas: Set<String>
     ): PerfilCuenta {
-        val normalized = correo.trim().lowercase(Locale.ROOT)
-        if (nombre.isBlank() || normalized.isBlank() || password.isBlank()) {
-            throw ExpectedFailure("Completa el nombre, correo y contraseña.")
-        }
-        if (!EMAIL.matches(normalized)) throw ExpectedFailure("Introduce un correo válido.")
+        val email = validate(correo, password)
+        if (nombre.isBlank()) throw ExpectedFailure("Completa el nombre, correo y contraseña.")
         if (password.length < 6) throw ExpectedFailure("La contraseña debe tener al menos 6 caracteres.")
-
-        val fbUser = ejecutarFirebase {
-            val result = auth.createUserWithEmailAndPassword(normalized, password).await()
-            val user = result.user ?: throw IllegalStateException("Firebase no devolvió usuario.")
-            user.updateProfile(
-                userProfileChangeRequest { displayName = nombre.trim() }
-            ).await()
-            user
-        }
-
-        val entity = UsuarioEntity(
-            id = fbUser.uid,
-            correo = normalized,
-            nombre = nombre.trim(),
-            universidad = universidad.trim()
-        )
-        withContext(Dispatchers.IO) {
-            if (userDao.getUsuarioById(fbUser.uid) == null) {
-                userDao.insertUsuario(entity)
-            } else {
-                userDao.upsertUsuario(entity)
+        return authenticate {
+            val existing = userDao.getUsuarioByCorreo(email)
+            if (existing != null) {
+                throw ExpectedFailure("Este correo ya tiene una cuenta. Inicia sesión; si es una cuenta anterior, solicita su migración.")
             }
-            userDao.updateUsuarioTemas(fbUser.uid, temas)
+            val identity = firebase { identitySource.register(email, password, nombre.trim()) }
+            try {
+                ensureProfile(identity, universidad.trim(), temas)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                throw ExpectedFailure("La cuenta se creó, pero no se pudo completar el perfil. Inicia sesión para recuperarla y revisa tus datos.")
+            }
         }
-        sessionDataStore?.saveUserId(fbUser.uid)
-        return entity.toDomain(temas = temas)
     }
 
     override suspend fun login(correo: String, password: String): PerfilCuenta {
-        val normalized = correo.trim().lowercase(Locale.ROOT)
-        if (normalized.isBlank() || password.isBlank()) {
-            throw ExpectedFailure("Completa el correo y la contraseña.")
+        val email = validate(correo, password)
+        return authenticate {
+            val identity = firebase { identitySource.login(email, password) }
+            ensureProfile(identity)
         }
-        if (!EMAIL.matches(normalized)) throw ExpectedFailure("Introduce un correo válido.")
+    }
 
-        val fbUser = ejecutarFirebase {
-            auth.signInWithEmailAndPassword(normalized, password).await().user
-                ?: throw IllegalStateException("Firebase no devolvió usuario.")
-        }
-
-        sessionDataStore?.saveUserId(fbUser.uid)
-        return withContext(Dispatchers.IO) {
-            cargarPerfil(fbUser.uid) ?: PerfilCuenta(
-                id = fbUser.uid,
-                correo = fbUser.email.orEmpty(),
-                nombre = fbUser.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante PULZI"
-            ).also { fallback ->
-                userDao.insertUsuario(
-                    UsuarioEntity(
-                        id = fallback.id,
-                        correo = fallback.correo,
-                        nombre = fallback.nombre,
-                        universidad = fallback.universidad
-                    )
-                )
+    private suspend fun authenticate(action: suspend () -> PerfilCuenta): PerfilCuenta =
+        operations.withLock {
+            provisioning.value = true
+            try {
+                val profile = withContext(ioDispatcher) { action() }
+                sessionDataStore?.saveUserId(profile.id)
+                profile
+            } catch (error: Exception) {
+                clearSession()
+                throw error
+            } finally {
+                provisioning.value = false
             }
         }
+
+    private suspend fun clearSession() = withContext(NonCancellable) {
+        identitySource.signOut()
+        sessionDataStore?.clearSession()
+        Unit
+    }
+
+    private suspend fun ensureProfile(
+        identity: AuthIdentity,
+        universidad: String = "",
+        temas: Set<String>? = null
+    ): PerfilCuenta {
+        val existing = userDao.getUsuarioById(identity.id)
+        if (existing == null) {
+            // Nunca vincular cuentas antiguas por coincidencia de correo: sus relaciones necesitan
+            // una migración de identidad verificada en el servidor.
+            val legacy = userDao.getUsuarioByCorreo(identity.email)
+            if (legacy != null && legacy.id != identity.id) {
+                throw ExpectedFailure("Tu cuenta anterior necesita una migración. No se modificaron tus reservas ni pagos.")
+            }
+            userDao.insertUsuario(UsuarioEntity(
+                id = identity.id,
+                correo = identity.email,
+                nombre = identity.name.ifBlank { "Estudiante PULZI" },
+                universidad = universidad
+            ))
+        }
+        if (temas != null) userDao.updateUsuarioTemas(identity.id, temas)
+        return cargarPerfil(identity.id) ?: throw ExpectedFailure("No se pudo cargar el perfil.")
     }
 
     override suspend fun sendPasswordResetEmail(correo: String) {
-        val normalized = correo.trim().lowercase(Locale.ROOT)
-        if (!EMAIL.matches(normalized)) throw ExpectedFailure("Introduce un correo válido.")
-        ejecutarFirebase {
-            auth.sendPasswordResetEmail(normalized).await()
-        }
+        val email = correo.trim().lowercase(Locale.ROOT)
+        if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo válido.")
+        firebase { identitySource.resetPassword(email) }
     }
 
-    override suspend fun logout() {
-        auth.signOut()
-        sessionDataStore?.clearSession()
-    }
+    override suspend fun logout() = operations.withLock { clearSession() }
 
-    override suspend fun findUserById(id: String): PerfilCuenta? = withContext(Dispatchers.IO) {
+    override suspend fun findUserById(id: String): PerfilCuenta? = withContext(ioDispatcher) {
         cargarPerfil(id)
     }
 
-    override suspend fun updateProfile(
-        userId: String,
-        nombre: String,
-        universidad: String,
-        fotoUri: String?,
-        temas: Set<String>
-    ): PerfilCuenta = withContext(Dispatchers.IO) {
-        val existing = userDao.getUsuarioById(userId)
-            ?: throw ExpectedFailure("No se encontró la cuenta.")
-        if (nombre.isBlank()) throw ExpectedFailure("El nombre no puede estar vacío.")
+    private fun requireOwner(userId: String) {
+        if (identitySource.currentIdentity?.id != userId) {
+            throw ExpectedFailure("Inicia sesión con la cuenta que quieres modificar.")
+        }
+    }
 
-        val updated = existing.copy(
-            nombre = nombre.trim(),
-            universidad = universidad.trim(),
-            fotoUri = fotoUri
-        )
-        userDao.upsertUsuario(updated)
+    override suspend fun updateProfile(
+        userId: String, nombre: String, universidad: String, fotoUri: String?, temas: Set<String>
+    ): PerfilCuenta = withContext(ioDispatcher) {
+        requireOwner(userId)
+        if (nombre.isBlank()) throw ExpectedFailure("El nombre no puede estar vacío.")
+        val existing = userDao.getUsuarioById(userId) ?: throw ExpectedFailure("No se encontró la cuenta.")
+        firebase { identitySource.updateName(nombre.trim()) }
+        userDao.upsertUsuario(existing.copy(
+            nombre = nombre.trim(), universidad = universidad.trim(), fotoUri = fotoUri
+        ))
         userDao.updateUsuarioTemas(userId, temas)
         cargarPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
     }
 
     override suspend fun requestVerification(userId: String, correoUniversitario: String): PerfilCuenta =
-        withContext(Dispatchers.IO) {
-            val existing = userDao.getUsuarioById(userId)
-                ?: throw ExpectedFailure("No se encontró la cuenta.")
+        withContext(ioDispatcher) {
+            requireOwner(userId)
             val email = correoUniversitario.trim().lowercase(Locale.ROOT)
             if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo universitario válido.")
-
-            val currentVerif = userDao.getVerificacionByUsuarioId(userId)
-            if (currentVerif?.estado == VerificationStatus.PENDING) {
+            val existing = userDao.getUsuarioById(userId) ?: throw ExpectedFailure("No se encontró la cuenta.")
+            val verification = userDao.getVerificacionByUsuarioId(userId)
+            if (verification?.estado == VerificationStatus.PENDING) {
                 throw ExpectedFailure("Ya tienes una solicitud pendiente.")
             }
-
-            userDao.insertVerificacion(
-                VerificacionEntity(
-                    id = currentVerif?.id ?: UUID.randomUUID().toString(),
-                    usuarioId = userId,
-                    correoUniversitario = email,
-                    estado = VerificationStatus.PENDING
-                )
-            )
+            userDao.insertVerificacion(VerificacionEntity(
+                id = verification?.id ?: UUID.randomUUID().toString(),
+                usuarioId = userId, correoUniversitario = email, estado = VerificationStatus.PENDING
+            ))
             userDao.upsertUsuario(existing.copy(correoUniversitario = email))
             cargarPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar el perfil.")
         }
 
-    override suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta =
-        withContext(Dispatchers.IO) {
-            val currentVerif = userDao.getVerificacionByUsuarioId(userId)
-                ?: throw ExpectedFailure("No hay una solicitud pendiente.")
-            if (currentVerif.estado != VerificationStatus.PENDING) {
-                throw ExpectedFailure("No hay una solicitud pendiente.")
-            }
-            userDao.insertVerificacion(
-                currentVerif.copy(
-                    estado = if (approved) VerificationStatus.APPROVED else VerificationStatus.REJECTED
-                )
-            )
-            cargarPerfil(userId) ?: throw ExpectedFailure("No se pudo actualizar la verificación.")
-        }
-
-    private fun observarSesionFirebase(): Flow<FirebaseUser?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser)
-        }
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
+    override suspend fun reviewVerification(userId: String, approved: Boolean): PerfilCuenta {
+        throw ExpectedFailure("La verificación debe aprobarla un administrador desde el servidor.")
     }
 
-    private fun observarPerfil(fbUser: FirebaseUser): Flow<PerfilCuenta?> = combine(
-        userDao.observeUsuarioById(fbUser.uid),
-        userDao.observeVerificacionByUsuarioId(fbUser.uid),
-        userDao.observeTemasByUsuarioId(fbUser.uid),
-        userDao.observeEventosGuardadosIds(fbUser.uid).catch { error ->
-            // Los favoritos remotos no deben interrumpir la observación de la sesión.
-            if (error is java.io.IOException || error is retrofit2.HttpException) {
-                emit(emptyList())
-            } else {
-                throw error
-            }
+    private fun observeProfile(id: String): Flow<PerfilCuenta?> = combine(
+        userDao.observeUsuarioById(id),
+        userDao.observeVerificacionByUsuarioId(id),
+        userDao.observeTemasByUsuarioId(id),
+        userDao.observeEventosGuardadosIds(id).catch { error ->
+            if (error is CancellationException) throw error
+            // Un error del recurso favoritos no invalida la identidad autenticada.
+            emit(emptyList())
         }
-    ) { userEntity, verif, temas, guardados ->
-        userEntity?.toDomain(
-            verificacionStatus = verif?.estado ?: VerificationStatus.NONE,
-            temas = temas.toSet(),
-            eventosGuardados = guardados.toSet()
-        ) ?: PerfilCuenta(
-            id = fbUser.uid,
-            correo = fbUser.email.orEmpty(),
-            nombre = fbUser.displayName?.takeIf { it.isNotBlank() } ?: "Estudiante PULZI"
+    ) { entity, verification, topics, saved ->
+        entity?.toDomain(
+            verificacionStatus = verification?.estado ?: VerificationStatus.NONE,
+            temas = topics.toSet(), eventosGuardados = saved.toSet()
         )
     }
 
-    private suspend fun cargarPerfil(userId: String): PerfilCuenta? {
-        val userEntity = userDao.getUsuarioById(userId) ?: return null
-        val verif = userDao.getVerificacionByUsuarioId(userId)
-        val temas = userDao.getTemasByUsuarioId(userId)
-        val guardados = userDao.getEventosGuardadosIds(userId)
-        return userEntity.toDomain(
-            verificacionStatus = verif?.estado ?: VerificationStatus.NONE,
-            temas = temas.toSet(),
-            eventosGuardados = guardados.toSet()
+    private suspend fun cargarPerfil(id: String): PerfilCuenta? {
+        val entity = userDao.getUsuarioById(id) ?: return null
+        // La importación inicial ya trajo verificación e intereses a Room.
+        val verification = userDao.observeVerificacionByUsuarioId(id).first()
+        val topics = userDao.getTemasByUsuarioId(id)
+        // Los favoritos se actualizan por su flujo; no bloquear autenticación con otra llamada HTTP.
+        return entity.toDomain(
+            verificacionStatus = verification?.estado ?: VerificationStatus.NONE,
+            temas = topics.toSet()
         )
     }
 
-    /** Ejecuta la llamada a Firebase y traduce cualquier excepción a [ExpectedFailure]. */
-    private suspend fun <T> ejecutarFirebase(bloque: suspend () -> T): T =
-        try {
-            bloque()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            throw ExpectedFailure(traducir(e))
-        }
+    private fun validate(correo: String, password: String): String {
+        val email = correo.trim().lowercase(Locale.ROOT)
+        if (email.isBlank() || password.isBlank()) throw ExpectedFailure("Completa el correo y la contraseña.")
+        if (!EMAIL.matches(email)) throw ExpectedFailure("Introduce un correo válido.")
+        return email
+    }
 
-    private fun traducir(e: Exception): String = when (e) {
-        is FirebaseAuthWeakPasswordException -> "La contraseña es muy débil. Usa al menos 6 caracteres."
-        is FirebaseAuthUserCollisionException -> "Ya existe una cuenta con ese correo."
-        is FirebaseAuthInvalidUserException -> "No existe una cuenta con ese correo."
-        is FirebaseAuthInvalidCredentialsException -> "Correo o contraseña incorrectos."
-        is FirebaseNetworkException -> "No hay conexión a internet. Revisa tu red e inténtalo de nuevo."
-        else -> "No se pudo completar la operación. Inténtalo de nuevo."
+    private suspend fun <T> firebase(action: suspend () -> T): T = try {
+        action()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        throw ExpectedFailure(when (e) {
+            is FirebaseAuthWeakPasswordException -> "La contraseña es muy débil. Usa al menos 6 caracteres."
+            is FirebaseAuthUserCollisionException -> "Ya existe una cuenta con ese correo. Inicia sesión o recupera tu contraseña."
+            is FirebaseAuthInvalidUserException,
+            is FirebaseAuthInvalidCredentialsException -> "Correo o contraseña incorrectos. Las cuentas anteriores requieren migración."
+            is FirebaseNetworkException -> "No hay conexión a internet. Revisa tu red e inténtalo de nuevo."
+            else -> "No se pudo completar la operación. Inténtalo de nuevo."
+        })
     }
 
     private companion object {

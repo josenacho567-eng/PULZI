@@ -1,6 +1,6 @@
 # PULZI
 
-Aplicación Android en Kotlin y Jetpack Compose con persistencia local completa en **Room (SQLite)** y sesión persistida con **DataStore Preferences**. Ningún dato de negocio de la app vive en memoria: toda la información sobrevive al cierre y reinicio completo de la aplicación.
+Aplicación Android en Kotlin y Jetpack Compose con autenticación mediante **Firebase Authentication**, datos de negocio en **Room y SQLite Cloud** y un identificador de sesión en **DataStore Preferences**. Firebase conserva las credenciales; DataStore no autentica al usuario.
 
 ## Arquitectura (MVVM y SOLID)
 
@@ -12,7 +12,7 @@ Pantalla Compose <-- ViewModel por función (AndroidViewModel + StateFlow)
 ```
 
 - **ViewModels por función**:
-  - `AppViewModel`: autenticación, perfil, verificación universitaria, establecimientos y eventos (`RoomAuthRepository`, `RoomEventRepository`).
+  - `AppViewModel`: autenticación, perfil, verificación universitaria, establecimientos y eventos (`FirebaseAuthRepository`, `RoomEventRepository`).
   - `ReservasViewModel`: planes de salida y reservas con cupos (`PlanRepository`, `ReservationRepository` → `RoomBookingRepository`).
   - `PagosViewModel`: pagos simulados y comprobantes (`PaymentQueryRepository`, `PaymentCommandRepository` → `RoomPaymentRepository`).
   - `SocialViewModel`: grupos, invitaciones, conexiones, chat y momentos (`GroupRepository`, `ConnectionChatRepository`, `MomentRepository` → `RoomSocialRepository`).
@@ -33,7 +33,7 @@ Pantalla Compose <-- ViewModel por función (AndroidViewModel + StateFlow)
 ## Funciones
 
 - Registro, ingreso, cierre de sesión (con persistencia en `SessionDataStore`) y edición del perfil.
-- Solicitud y revisión **simulada** de verificación universitaria.
+- Solicitud de revisión universitaria. La app no permite aprobarla: requiere un administrador y validación del servidor. Solicitarla no comprueba la propiedad del correo.
 - Establecimientos con accesos activos de administrador o gestor; eventos con fechas reales, cupos, precio, ubicación, clima, búsqueda y guardados.
 - Planes, invitaciones de participantes, asistencia y reservas con control de cupos.
 - Pagos simulados con referencias únicas (sin distinción de mayúsculas/minúsculas), confirmación o rechazo y comprobantes.
@@ -43,11 +43,11 @@ Pantalla Compose <-- ViewModel por función (AndroidViewModel + StateFlow)
 
 `DatabaseContainer` inyecta adaptadores híbridos de usuario, evento, establecimiento y social en los repositorios existentes. Los DAO de Room permanecen disponibles para transacciones, pruebas y operaciones que no tienen endpoint. No se cambia el esquema local.
 
-- Las lecturas usan primero Room. Si una cuenta falta, se importa desde Cloud junto con credencial, verificación, temas y guardados; las escrituras locales de esa importación son una transacción. Los Flow siguen observando Room.
+- Las lecturas usan primero Room. Si una cuenta falta, se importa desde Cloud junto con verificación y temas, sin descargar credenciales antiguas. Los Flow siguen observando Room; los favoritos tienen su propia consulta remota.
 - La lista y el detalle de eventos se consultan en Cloud. Crear o actualizar eventos también escribe en Cloud; el catálogo de temas se consulta mediante `get_todos_temas`.
-- El registro llama en orden a `insert_usuario`, `insert_credencial` e `insert_usuario_temas`; después actualiza la copia local y guarda la sesión en DataStore. Las tres escrituras Cloud no son una transacción conjunta: un fallo intermedio puede dejar una cuenta incompleta y requerir reparación en Cloud.
+- El registro crea la cuenta en Firebase, guarda el perfil con el UID de Firebase en Cloud/Room y actualiza intereses. Solo después publica una sesión utilizable. Si falla la provisión, cierra la sesión y permite recuperarla con login; puede ser necesario completar los datos del perfil. No almacena contraseñas nuevas en Room/Cloud. Las escrituras de perfil e intereses aún no son una transacción conjunta del servidor.
 - Crear/actualizar eventos, guardar/quitar favoritos, crear establecimientos/accesos y actualizar perfil, verificación e intereses usan ahora sus funciones Cloud además de la copia local. Las listas de establecimientos, momentos y comentarios se consultan en Cloud al suscribirse y se actualizan tras escrituras desde esta instancia de la app. Las demás operaciones siguen en Room.
-- La lista de favoritos del usuario actual se consulta en Cloud y se refresca después de guardar o quitar un evento en esta instancia. El perfil y otros datos aún usan Room; no hay sincronización automática de cambios hechos por otro dispositivo.
+- Los favoritos se refrescan tras guardar/quitar y cada 30 segundos mientras hay una suscripción. Los fallos transitorios conservan la última emisión y reintentan. No bloquean el login. El perfil se importa si falta en Room al restaurar sesión; no hay sincronización continua del perfil entre dispositivos.
 - `insert_temas` está disponible en el adaptador; la carga inicial de temas continúa siendo local para no subir datos de demostración al servidor.
 
 ### Contrato HTTP pendiente de validar con las funciones desplegadas
@@ -59,6 +59,14 @@ Los INSERT envían columnas en snake_case; temas usa `{"temas":[{"id":"…","nom
 `SQLITE_CLOUD_TOKEN` en `local.properties` configura el parámetro de consulta `apikey` descrito en OpenAPI. Sin él no se añade la clave. El cliente no reutiliza la clave de LatLng ni registra cuerpos con credenciales. No colocar claves administrativas en el APK; esta opción solo corresponde a un token permitido para clientes.
 
 Las funciones adicionales del YAML 1.1.0 están enumeradas en `CloudFunction` y disponibles mediante `SqliteCloudDataSource.execute`. El YAML revisado añadió actualizar usuario/verificación y listar momentos, comentarios y establecimientos. El YAML más reciente incluye `get_todos_temas` y las cinco operaciones atómicas solicitadas. La pantalla obtiene los guardados del perfil del usuario actual, que consulta Cloud, sin una consulta global de favoritos. Registro, creación de plan y grupo, aceptación de invitación y confirmación de pago ya invocan sus funciones atómicas, pero los repositorios aún actualizan Room como copia local y varias lecturas y escrituras siguen siendo locales. Por tanto, la app todavía no está migrada completamente. Para añadir más funciones: mapear su respuesta, implementar la operación en el repositorio y reemplazar la dependencia local correspondiente. Las pruebas con MockWebServer verifican el contrato asumido; no validan el servidor real.
+
+## Autorización del servidor y cuentas anteriores: pendientes de despliegue
+
+El cliente de SQLite Cloud aún usa `apikey`; **Firebase Auth no protege por sí solo estas funciones**. No se han enviado ID tokens a ese destino ni se ha verificado su backend. Antes de producción se necesita un endpoint controlado que verifique firma, audiencia, emisor, expiración y UID del token Firebase, derive del token el actor de cada operación y compruebe propiedad y roles para perfiles, reservas, pagos y social. Una clave compartida en la APK no sustituye estas comprobaciones. No incluir una clave administrativa en la aplicación.
+
+La migración de cuentas antiguas debe ejecutarse en el servidor con prueba de propiedad de la identidad original, vinculación al UID Firebase y conservación transaccional de todas las referencias (reservas, pagos, planes, grupos, accesos, favoritos y mensajes). El cliente detecta un correo existente con otro ID y bloquea su sobrescritura. No convierte automáticamente una coincidencia de correo en permiso para apropiarse de una cuenta. Las cuentas antiguas no pueden entrar con su contraseña local hasta implementar esa migración.
+
+`FirebaseAuthRepositoryTest` usa una frontera inyectable del SDK y un DAO falso para comprobar provisión, restauración, cancelación, recuperación y protección de cuentas antiguas. No reemplaza pruebas con Firebase Emulator ni valida funciones desplegadas.
 
 ## Verificación
 

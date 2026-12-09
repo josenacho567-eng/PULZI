@@ -59,9 +59,12 @@ object DatabaseContainer {
         ?: com.example.pulzy.data.remote.HybridSocialDao(database(context).socialDao(), cloud)
             .also { hybridSocial = it }
 
-    fun authRepository(context: Context): AuthRepository {
-        return FirebaseAuthRepository(userDao(context), sessionDataStore(context))
-    }
+    private var auth: AuthRepository? = null
+
+    @Synchronized
+    fun authRepository(context: Context): AuthRepository = auth
+        ?: FirebaseAuthRepository(userDao(context), sessionDataStore(context))
+            .also { auth = it }
 
     fun eventRepository(context: Context): EventRepository {
         return RoomEventRepository(eventDao(context), venueDao(context), userDao(context))

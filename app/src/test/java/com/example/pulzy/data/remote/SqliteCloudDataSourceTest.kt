@@ -55,6 +55,36 @@ class SqliteCloudDataSourceTest {
         assertEquals(listOf("Cultura", "Música"), topicsBody.getValue("temas").jsonArray.map { it.jsonPrimitive.content })
     }
 
+    @Test fun firebaseProfileInsertUsesSameFunctionParametersAsLegacyRegistration() = runTest {
+        server.enqueue(MockResponse().setBody("""{"data":[],"metadata":{}}"""))
+        val user = UsuarioEntity(
+            id = "firebase-uid", correo = "ana@upb.edu", nombre = "Ana", universidad = "UPB"
+        )
+        source.insertUsuario(user)
+        val request = server.takeRequest()
+        assertEquals("/v2/functions/insert_usuario", request.path)
+        val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(setOf("usuario_id", "correo", "nombre", "universidad", "foto_uri", "correo_universitario"), body.keys)
+        assertEquals("firebase-uid", body.getValue("usuario_id").jsonPrimitive.content)
+        assertEquals("ana@upb.edu", body.getValue("correo").jsonPrimitive.content)
+        assertEquals(JsonNull, body.getValue("foto_uri"))
+        assertEquals(JsonNull, body.getValue("correo_universitario"))
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun firebaseProfileInsertPropagatesServerFailureWithoutRetryingWrite() = runTest {
+        server.enqueue(MockResponse().setResponseCode(500).setBody("""{"error":"failed"}"""))
+        try {
+            source.insertUsuario(UsuarioEntity(
+                id = "firebase-uid", correo = "ana@upb.edu", nombre = "Ana", universidad = "UPB"
+            ))
+            fail("Se esperaba HTTP 500")
+        } catch (error: HttpException) {
+            assertEquals(500, error.code())
+            assertEquals(1, server.requestCount)
+        }
+    }
+
     @Test fun registrationStopsAfterFailedStep() = runTest {
         server.enqueue(MockResponse().setBody("""{"data":[],"metadata":{}}"""))
         server.enqueue(MockResponse().setResponseCode(500).setBody("""{"errors":[{"detail":"failed"}]}"""))
@@ -158,6 +188,8 @@ class SqliteCloudDataSourceTest {
         assertEquals("/v2/functions/insert_credencial", request.path)
         val json = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
         assertEquals("u1", json.getValue("usuario_id").jsonPrimitive.content)
+        assertEquals("c1", json.getValue("credencial_id").jsonPrimitive.content)
+        assertFalse(json.containsKey("id"))
         assertEquals(listOf(-128, 0, 127), json.getValue("hash").jsonArray.map { it.jsonPrimitive.int })
     }
     @Test fun eventListingAndSavedIdsUseCloudEnvelope() = runTest {
@@ -218,6 +250,68 @@ class SqliteCloudDataSourceTest {
             fail("Expected application failure")
         } catch (_: IllegalStateException) { }
     }
+    @Test fun errorsArrayOnHttp200StopsRegistrationBeforeFollowingWrites() = runTest {
+        server.enqueue(MockResponse().setBody("""{"data":[],"errors":[{"detail":"private server detail"}]}"""))
+        try {
+            source.registrarUsuarioCompleto(
+                UsuarioEntity(id = "u1", correo = "a@b.com", nombre = "Ana", universidad = "UPB"),
+                CredencialEntity(id = "c1", usuarioId = "u1", hash = byteArrayOf(1), sal = byteArrayOf(2)),
+                emptySet()
+            )
+            fail("Expected application failure")
+        } catch (error: IllegalStateException) {
+            assertEquals(1, server.requestCount)
+            assertFalse(error.message.orEmpty().contains("private server detail"))
+        }
+    }
+
+    @Test fun emptyErrorContainersDoNotRejectSuccessfulResponses() = runTest {
+        for (error in listOf("null", "[]", "{}", "\"\"", "false")) {
+            server.enqueue(MockResponse().setBody("""{"data":[],"error":$error,"errors":$error}"""))
+            assertNull(source.usuario("missing"))
+            server.takeRequest()
+        }
+    }
+
+    @Test fun rowsAreUsedWhenDataIsNull() = runTest {
+        server.enqueue(MockResponse().setBody("""{"data":null,"rows":[{"evento_id":"e1"}]}"""))
+        assertEquals(listOf("e1"), source.guardados("u1"))
+    }
+
+    @Test fun genericWritesAcceptHttp204WithoutResponseBody() = runTest {
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(204)) }
+        source.insertGuardado(com.example.pulzy.data.local.entities.EventoGuardadoEntity(
+            usuarioId = "u1", eventoId = "e1"
+        ))
+        source.deleteGuardado("u1", "e1")
+        source.updateUsuarioTemas("u1", setOf("Música"))
+        assertEquals("/v2/functions/insert_evento_guardado", server.takeRequest().path)
+        assertEquals("/v2/functions/delete_evento_guardado", server.takeRequest().path)
+        assertEquals("/v2/functions/update_usuario_temas", server.takeRequest().path)
+    }
+
+    @Test fun registrationRejectsCredentialFromAnotherUserBeforeMakingRequests() = runTest {
+        try {
+            source.registrarUsuarioCompleto(
+                UsuarioEntity(id = "u1", correo = "a@b.com", nombre = "Ana", universidad = "UPB"),
+                CredencialEntity(id = "c1", usuarioId = "u2", hash = byteArrayOf(1), sal = byteArrayOf(2)),
+                emptySet()
+            )
+            fail("Expected mismatched identity failure")
+        } catch (_: IllegalArgumentException) {
+            assertEquals(0, server.requestCount)
+        }
+    }
+
+    @Test fun duplicateLookupRowsAreNotReportedAsMissingUser() = runTest {
+        val row = """{"id":"u1","correo":"a@b.com","nombre":"Ana","universidad":"UPB"}"""
+        server.enqueue(MockResponse().setBody("""{"data":[$row,$row]}"""))
+        try {
+            source.usuario("u1")
+            fail("Expected invalid cardinality failure")
+        } catch (_: IllegalArgumentException) { }
+    }
+
     @Test fun successfulHttpWithErrorBodyFails() = runTest {
         server.enqueue(MockResponse().setBody("""{"error":"failed"}"""))
         try {

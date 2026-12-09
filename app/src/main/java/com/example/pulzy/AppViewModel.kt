@@ -94,6 +94,8 @@ class AppViewModel @JvmOverloads constructor(
                 mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null, info = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(busy = false, error = "No se pudo iniciar sesión. Inténtalo de nuevo.")
             }
@@ -128,6 +130,8 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 auth.logout()
                 mutableState.value = AppUiState()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo cerrar sesión.")
             }
@@ -156,6 +160,8 @@ class AppViewModel @JvmOverloads constructor(
                 mutableState.value = mutableState.value.copy(usuario = updated, error = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo actualizar el perfil.")
             }
