@@ -56,9 +56,11 @@ data class EventoDto(
     @SerialName("latitud") val latitud: Double? = null,
     @SerialName("longitud") val longitud: Double? = null,
     @SerialName("direccion_legible") val direccionLegible: String? = null,
+    @Serializable(with = SqliteBooleanSerializer::class)
     @SerialName("al_aire_libre") val alAireLibre: Boolean = false,
     @SerialName("cupo") val cupo: Int = 100,
     @SerialName("precio_centavos") val precioCentavos: Int = 0,
+    @Serializable(with = SqliteBooleanSerializer::class)
     @SerialName("inscripcion_cerrada") val inscripcionCerrada: Boolean = false
 )
 
@@ -81,6 +83,7 @@ data class AccesoDto(
     @SerialName("establecimiento_id") val establecimientoId: String,
     @SerialName("usuario_id") val usuarioId: String,
     val rol: com.example.pulzy.model.VenueRole,
+    @Serializable(with = SqliteBooleanSerializer::class)
     val activo: Boolean
 )
 fun AccesoDto.toEntity() = AccesoEstablecimientoEntity(id, establecimientoId, usuarioId, rol, activo)
