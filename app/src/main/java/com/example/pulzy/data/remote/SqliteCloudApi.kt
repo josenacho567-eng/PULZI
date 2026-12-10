@@ -12,7 +12,7 @@ import retrofit2.http.Url
  */
 interface SqliteCloudApi {
     @POST
-    suspend fun execute(@Url path: String, @Body body: JsonObject): JsonElement
+    suspend fun execute(@Url path: String, @Body body: JsonObject): retrofit2.Response<JsonElement>
     @POST("get_usuario_by_id")
     suspend fun getUsuarioById(@Body params: JsonObject): JsonElement
     @POST("get_usuario_by_correo")
@@ -28,9 +28,9 @@ interface SqliteCloudApi {
     @POST("get_eventos_guardados_ids")
     suspend fun getGuardados(@Body params: JsonObject): JsonElement
     @POST("insert_usuario")
-    suspend fun insertUsuario(@Body body: UsuarioDto): retrofit2.Response<JsonElement>
+    suspend fun insertUsuario(@Body body: JsonObject): retrofit2.Response<JsonElement>
     @POST("insert_credencial")
-    suspend fun insertCredencial(@Body body: CredencialDto): retrofit2.Response<JsonElement>
+    suspend fun insertCredencial(@Body body: JsonObject): retrofit2.Response<JsonElement>
     @POST("insert_verificacion")
     suspend fun insertVerificacion(@Body body: VerificacionDto): retrofit2.Response<JsonElement>
     @POST("insert_temas")

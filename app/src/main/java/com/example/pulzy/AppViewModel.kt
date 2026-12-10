@@ -20,6 +20,7 @@ data class AppUiState(
     val usuario: PerfilCuenta? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    val info: String? = null,
     val eventQuery: String = "",
     val eventFilter: String = "Todos"
 )
@@ -86,15 +87,40 @@ class AppViewModel @JvmOverloads constructor(
 
     fun login(correo: String, password: String) {
         if (mutableState.value.busy) return
-        mutableState.value = mutableState.value.copy(busy = true, error = null)
+        mutableState.value = mutableState.value.copy(busy = true, error = null, info = null)
         viewModelScope.launch {
             try {
                 val user = auth.login(correo, password)
-                mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null)
+                mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null, info = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(busy = false, error = "No se pudo iniciar sesión. Inténtalo de nuevo.")
+            }
+        }
+    }
+
+    fun sendPasswordResetEmail(correo: String) {
+        if (mutableState.value.busy) return
+        mutableState.value = mutableState.value.copy(busy = true, error = null, info = null)
+        viewModelScope.launch {
+            try {
+                auth.sendPasswordResetEmail(correo)
+                mutableState.value = mutableState.value.copy(
+                    busy = false,
+                    info = "Te enviamos un correo para restablecer la contraseña."
+                )
+            } catch (e: ExpectedFailure) {
+                mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    busy = false,
+                    error = "No se pudo enviar el correo de recuperación."
+                )
             }
         }
     }
@@ -104,6 +130,8 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 auth.logout()
                 mutableState.value = AppUiState()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo cerrar sesión.")
             }
@@ -132,6 +160,8 @@ class AppViewModel @JvmOverloads constructor(
                 mutableState.value = mutableState.value.copy(usuario = updated, error = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo actualizar el perfil.")
             }
@@ -224,5 +254,5 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
+    fun clearError() { mutableState.value = mutableState.value.copy(error = null, info = null) }
 }

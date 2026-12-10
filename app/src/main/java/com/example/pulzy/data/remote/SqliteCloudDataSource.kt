@@ -10,14 +10,28 @@ class SqliteCloudDataSource(private val api: SqliteCloudApi = SqliteCloudClient.
     private val json = SqliteCloudClient.json
 
     /** Llama solo funciones conocidas del contrato; el nombre nunca procede de entrada libre. */
-    suspend fun execute(function: CloudFunction, body: JsonObject = buildJsonObject { }): JsonElement =
-        payload(api.execute(function.path, body))
+    suspend fun execute(function: CloudFunction, body: JsonObject = buildJsonObject { }): JsonElement {
+        val response = api.execute(function.path, body)
+        if (!response.isSuccessful) throw HttpException(response)
+        return payload(response.body() ?: JsonNull)
+    }
     private fun params(key: String, value: String) = buildJsonObject { put(key, value) }
 
     internal fun payload(value: JsonElement): JsonElement {
         if (value is JsonObject) {
-            check(value["error"] == null || value["error"] == JsonNull) { "SQLite Cloud devolvió un error." }
-            return value["data"] ?: value["rows"] ?: value
+            for (key in listOf("error", "errors")) {
+                val error = value[key]
+                val failed = when (error) {
+                    null, JsonNull -> false
+                    is JsonArray -> error.isNotEmpty()
+                    is JsonObject -> error.isNotEmpty()
+                    is JsonPrimitive -> error.content.isNotBlank() && error.booleanOrNull != false
+                }
+                // No incluir cuerpos remotos: pueden contener datos personales o credenciales.
+                check(!failed) { "SQLite Cloud devolvió un error." }
+            }
+            return value["data"]?.takeUnless { it == JsonNull }
+                ?: value["rows"] ?: value["data"] ?: value
         }
         return value
     }
@@ -93,22 +107,9 @@ class SqliteCloudDataSource(private val api: SqliteCloudApi = SqliteCloudClient.
         credencial: CredencialEntity,
         temas: Set<String>
     ) {
-        execute(CloudFunction.INSERT_USUARIO_REGISTRO, buildJsonObject {
-            put("usuario_id", usuario.id)
-            put("correo", usuario.correo)
-            put("nombre", usuario.nombre)
-            put("universidad", usuario.universidad)
-            put("foto_uri", usuario.fotoUri)
-            put("correo_universitario", usuario.correoUniversitario)
-        })
-        execute(CloudFunction.INSERT_CREDENCIAL_REGISTRO, buildJsonObject {
-            put("credencial_id", credencial.id)
-            put("usuario_id", usuario.id)
-            put("hash", json.encodeToJsonElement(credencial.hash))
-            put("sal", json.encodeToJsonElement(credencial.sal))
-            put("algoritmo", credencial.algoritmo)
-            put("iteraciones", credencial.iteraciones)
-        })
+        require(credencial.usuarioId == usuario.id) { "La credencial debe pertenecer al usuario del registro." }
+        insertUsuario(usuario)
+        insertCredencial(credencial)
         execute(CloudFunction.INSERT_USUARIO_TEMAS, buildJsonObject {
             put("usuario_id", usuario.id)
             put("temas", json.encodeToJsonElement(temas.sorted()))
@@ -199,8 +200,23 @@ class SqliteCloudDataSource(private val api: SqliteCloudApi = SqliteCloudClient.
     }
     suspend fun momento(id: String): MomentoEntity? =
         one<MomentoDto>(execute(CloudFunction.GET_MOMENTO_BY_ID, params("id", id)))?.toEntity()
-    suspend fun insertUsuario(value: UsuarioEntity) = checked(api.insertUsuario(value.toDto()))
-    suspend fun insertCredencial(value: CredencialEntity) = checked(api.insertCredencial(value.toDto()))
+    // insert_usuario usa parámetros de función; no el DTO de lectura/update (que lleva "id").
+    suspend fun insertUsuario(value: UsuarioEntity) = checked(api.insertUsuario(buildJsonObject {
+        put("usuario_id", value.id)
+        put("correo", value.correo)
+        put("nombre", value.nombre)
+        put("universidad", value.universidad)
+        put("foto_uri", value.fotoUri)
+        put("correo_universitario", value.correoUniversitario)
+    }))
+    suspend fun insertCredencial(value: CredencialEntity) = checked(api.insertCredencial(buildJsonObject {
+        put("credencial_id", value.id)
+        put("usuario_id", value.usuarioId)
+        put("hash", json.encodeToJsonElement(value.hash))
+        put("sal", json.encodeToJsonElement(value.sal))
+        put("algoritmo", value.algoritmo)
+        put("iteraciones", value.iteraciones)
+    }))
     suspend fun insertVerificacion(value: VerificacionEntity) = checked(api.insertVerificacion(value.toDto()))
     suspend fun insertTemas(values: List<TemaEntity>) = checked(api.insertTemas(buildJsonObject {
         put("temas", json.encodeToJsonElement(values.map { it.toDto() }))
