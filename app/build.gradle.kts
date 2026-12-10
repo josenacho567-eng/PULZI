@@ -13,14 +13,32 @@ val localProperties = Properties().apply {
     if (archivo.exists()) archivo.inputStream().use { load(it) }
 }
 
+val signingPropertiesFile = rootProject.file("keystore.properties")
+val signingProperties = Properties().apply {
+    if (signingPropertiesFile.exists()) signingPropertiesFile.inputStream().use { load(it) }
+}
+val signingReady = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+    .all { !signingProperties.getProperty(it).isNullOrBlank() } &&
+    signingProperties.getProperty("storeFile")?.let { file(it).isFile } == true
+
 android {
+    signingConfigs {
+        if (signingReady) {
+            create("release") {
+                storeFile = file(signingProperties.getProperty("storeFile"))
+                storePassword = signingProperties.getProperty("storePassword")
+                keyAlias = signingProperties.getProperty("keyAlias")
+                keyPassword = signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
     namespace = "com.example.pulzy"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "com.example.pulzy"
+        applicationId = "com.pulzi.app"
         minSdk = 24
         targetSdk = 37
         versionCode = 1
@@ -38,9 +56,9 @@ android {
 
     buildTypes {
         release {
+            if (signingReady) signingConfig = signingConfigs.getByName("release")
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -53,6 +71,25 @@ android {
         compose = true
         buildConfig = true
     }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType("debug")) {
+        // Conserva Firebase de desarrollo mientras se registra com.pulzi.app.
+        it.applicationId.set("com.example.pulzy")
+    }
+}
+
+val validateReleaseSigning = tasks.register("validateReleaseSigning") {
+    inputs.property("signingReady", signingReady)
+    doLast {
+        check(inputs.properties["signingReady"] == true) {
+            "Release SIN FIRMA: completa keystore.properties y crea la llave externa. No se generará un paquete distribuible."
+        }
+    }
+}
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(validateReleaseSigning)
 }
 
 dependencies {
