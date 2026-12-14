@@ -14,7 +14,7 @@ import com.example.pulzy.data.local.dao.PaymentDao
 import com.example.pulzy.data.local.dao.SocialDao
 import com.example.pulzy.data.local.dao.UserDao
 import com.example.pulzy.data.local.dao.VenueDao
-import com.example.pulzy.data.repository.RoomAuthRepository
+import com.example.pulzy.data.repository.FirebaseAuthRepository
 import com.example.pulzy.data.repository.RoomBookingRepository
 import com.example.pulzy.data.repository.RoomEventRepository
 import com.example.pulzy.data.repository.RoomPaymentRepository
@@ -34,30 +34,51 @@ object DatabaseContainer {
         return SessionDataStore(context.applicationContext)
     }
 
-    fun userDao(context: Context): UserDao = database(context).userDao()
-    fun venueDao(context: Context): VenueDao = database(context).venueDao()
-    fun eventDao(context: Context): EventDao = database(context).eventDao()
+    private val cloud by lazy { com.example.pulzy.data.remote.SqliteCloudDataSource() }
+    private var hybridUser: UserDao? = null
+    private var hybridEvent: EventDao? = null
+    private var hybridVenue: VenueDao? = null
+    private var hybridSocial: SocialDao? = null
+
+    @Synchronized
+    fun userDao(context: Context): UserDao = hybridUser
+        ?: com.example.pulzy.data.remote.HybridUserDao(database(context), cloud)
+            .also { hybridUser = it }
+    @Synchronized
+    fun venueDao(context: Context): VenueDao = hybridVenue
+        ?: com.example.pulzy.data.remote.HybridVenueDao(database(context), cloud)
+            .also { hybridVenue = it }
+    @Synchronized
+    fun eventDao(context: Context): EventDao = hybridEvent
+        ?: com.example.pulzy.data.remote.HybridEventDao(database(context), cloud)
+            .also { hybridEvent = it }
     fun bookingDao(context: Context): BookingDao = database(context).bookingDao()
     fun paymentDao(context: Context): PaymentDao = database(context).paymentDao()
-    fun socialDao(context: Context): SocialDao = database(context).socialDao()
+    @Synchronized
+    fun socialDao(context: Context): SocialDao = hybridSocial
+        ?: com.example.pulzy.data.remote.HybridSocialDao(database(context).socialDao(), cloud)
+            .also { hybridSocial = it }
 
-    fun authRepository(context: Context): AuthRepository {
-        return RoomAuthRepository(userDao(context), sessionDataStore(context))
-    }
+    private var auth: AuthRepository? = null
+
+    @Synchronized
+    fun authRepository(context: Context): AuthRepository = auth
+        ?: FirebaseAuthRepository(userDao(context), sessionDataStore(context))
+            .also { auth = it }
 
     fun eventRepository(context: Context): EventRepository {
         return RoomEventRepository(eventDao(context), venueDao(context), userDao(context))
     }
 
     fun bookingRepository(context: Context): BookingRepository {
-        return RoomBookingRepository(database(context))
+        return RoomBookingRepository(database(context), eventDao = eventDao(context), userDao = userDao(context), cloud = cloud)
     }
 
     fun paymentRepository(context: Context): PaymentRepository {
-        return RoomPaymentRepository(database(context))
+        return RoomPaymentRepository(database(context), cloud = cloud)
     }
 
     fun socialRepository(context: Context): SocialRepository {
-        return RoomSocialRepository(database(context))
+        return RoomSocialRepository(database(context), socialDao = socialDao(context), userDao = userDao(context), cloud = cloud)
     }
 }

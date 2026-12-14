@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteConstraintException
 import com.example.pulzy.data.ExpectedFailure
 import com.example.pulzy.data.SocialRepository
 import com.example.pulzy.data.local.PulziDatabase
+import com.example.pulzy.data.remote.SqliteCloudDataSource
 import com.example.pulzy.data.local.dao.SocialDao
 import com.example.pulzy.data.local.dao.UserDao
 import com.example.pulzy.data.local.entities.ComentarioEntity
@@ -34,7 +35,8 @@ class RoomSocialRepository(
     private val database: PulziDatabase,
     private val socialDao: SocialDao = database.socialDao(),
     private val userDao: UserDao = database.userDao(),
-    private val now: () -> Date = { Date() }
+    private val now: () -> Date = { Date() },
+    private val cloud: SqliteCloudDataSource? = null
 ) : SocialRepository {
 
     private suspend fun requireUser(id: String) {
@@ -138,6 +140,7 @@ class RoomSocialRepository(
                 val updated = invite.copy(
                     estado = if (accept) InviteStatus.ACCEPTED else InviteStatus.DECLINED
                 )
+                if (accept) cloud?.aceptarInvitacionGrupo(invite.id, actorId)
                 actualizarInvitacionEnBaseDeDatos(updated)
 
                 if (accept) {
@@ -336,6 +339,7 @@ class RoomSocialRepository(
         socialDao.getInvitacionById(inviteId)
 
     private suspend fun guardarGrupoEnBaseDeDatos(grupo: GrupoEntity, creador: GrupoMiembroEntity) {
+        cloud?.crearGrupoConCreador(grupo.id, grupo.nombre, grupo.creadorId)
         socialDao.insertGrupoAbort(grupo)
         socialDao.insertGrupoMiembroAbort(creador)
     }

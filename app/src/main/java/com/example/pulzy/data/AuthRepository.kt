@@ -18,6 +18,7 @@ interface ProfileRepository {
 interface AuthRepository : ProfileRepository {
     suspend fun register(correo: String, password: String, nombre: String, universidad: String, temas: Set<String>): PerfilCuenta
     suspend fun login(correo: String, password: String): PerfilCuenta
+    suspend fun sendPasswordResetEmail(correo: String) {}
     suspend fun logout()
     val currentUser: kotlinx.coroutines.flow.Flow<PerfilCuenta?>
     suspend fun findUserById(id: String): PerfilCuenta?

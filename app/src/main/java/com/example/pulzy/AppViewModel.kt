@@ -20,6 +20,7 @@ data class AppUiState(
     val usuario: PerfilCuenta? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    val info: String? = null,
     val eventQuery: String = "",
     val eventFilter: String = "Todos"
 )
@@ -52,23 +53,74 @@ class AppViewModel @JvmOverloads constructor(
                 mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                mutableState.value = mutableState.value.copy(busy = false, error = "No se pudo crear la cuenta. Inténtalo de nuevo.")
+                // No registrar mensajes, URLs ni cuerpos: pueden contener credenciales.
+                val httpCode = (e as? retrofit2.HttpException)?.code()
+                if (BuildConfig.DEBUG) {
+                    android.util.Log.e("PulzyAuth", "Registro fallido: ${e.javaClass.simpleName}; HTTP=${httpCode ?: "-"}")
+                }
+                val message = when {
+                    e is java.net.UnknownHostException ->
+                        "No se pudo localizar el servidor. Comprueba tu conexión a Internet."
+                    e is java.net.SocketTimeoutException ->
+                        "El servidor tardó demasiado en responder. Inténtalo nuevamente."
+                    httpCode == 401 || httpCode == 403 ->
+                        "El servidor rechazó el acceso. Revisa la configuración de SQLite Cloud (HTTP $httpCode)."
+                    httpCode == 404 ->
+                        "No se encontró el servicio de registro. Revisa las funciones de SQLite Cloud (HTTP 404)."
+                    httpCode == 409 ->
+                        "El registro tiene un conflicto. Si ya creaste esta cuenta, intenta iniciar sesión."
+                    httpCode == 429 ->
+                        "Demasiados intentos. Espera un momento antes de volver a intentar."
+                    httpCode != null ->
+                        "El servidor no pudo completar el registro (HTTP $httpCode)."
+                    e is java.io.IOException ->
+                        "No se pudo conectar con el servidor. Comprueba tu conexión a Internet."
+                    else -> "No se pudo crear la cuenta. Inténtalo de nuevo."
+                }
+                mutableState.value = mutableState.value.copy(busy = false, error = message)
             }
         }
     }
 
     fun login(correo: String, password: String) {
         if (mutableState.value.busy) return
-        mutableState.value = mutableState.value.copy(busy = true, error = null)
+        mutableState.value = mutableState.value.copy(busy = true, error = null, info = null)
         viewModelScope.launch {
             try {
                 val user = auth.login(correo, password)
-                mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null)
+                mutableState.value = mutableState.value.copy(busy = false, usuario = user, error = null, info = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(busy = false, error = "No se pudo iniciar sesión. Inténtalo de nuevo.")
+            }
+        }
+    }
+
+    fun sendPasswordResetEmail(correo: String) {
+        if (mutableState.value.busy) return
+        mutableState.value = mutableState.value.copy(busy = true, error = null, info = null)
+        viewModelScope.launch {
+            try {
+                auth.sendPasswordResetEmail(correo)
+                mutableState.value = mutableState.value.copy(
+                    busy = false,
+                    info = "Te enviamos un correo para restablecer la contraseña."
+                )
+            } catch (e: ExpectedFailure) {
+                mutableState.value = mutableState.value.copy(busy = false, error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.value = mutableState.value.copy(
+                    busy = false,
+                    error = "No se pudo enviar el correo de recuperación."
+                )
             }
         }
     }
@@ -78,6 +130,8 @@ class AppViewModel @JvmOverloads constructor(
             try {
                 auth.logout()
                 mutableState.value = AppUiState()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo cerrar sesión.")
             }
@@ -106,6 +160,8 @@ class AppViewModel @JvmOverloads constructor(
                 mutableState.value = mutableState.value.copy(usuario = updated, error = null)
             } catch (e: ExpectedFailure) {
                 mutableState.value = mutableState.value.copy(error = e.message)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 mutableState.value = mutableState.value.copy(error = "No se pudo actualizar el perfil.")
             }
@@ -198,5 +254,5 @@ class AppViewModel @JvmOverloads constructor(
         }
     }
 
-    fun clearError() { mutableState.value = mutableState.value.copy(error = null) }
+    fun clearError() { mutableState.value = mutableState.value.copy(error = null, info = null) }
 }

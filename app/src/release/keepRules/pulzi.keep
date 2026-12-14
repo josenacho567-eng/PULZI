@@ -1,0 +1,5 @@
+# Reglas Android predeterminadas incluidas por optimization.enable (AGP >= 9.3).
+# Las bibliotecas aportan sus consumer rules; los DTO usan serializers generados.
+# No hay companions nombrados ni reflexión propia que requieran reglas extra.
+# Conservar metadatos para las interfaces Retrofit y diagnóstico.
+-keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault

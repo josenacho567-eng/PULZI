@@ -28,6 +28,8 @@ fun LoginScreen(
     onLogin: (String, String) -> Unit,
     onNavigateToRegister: () -> Unit,
     error: String? = null,
+    info: String? = null,
+    onForgotPassword: ((String) -> Unit)? = null,
     busy: Boolean = false,
     modifier: Modifier = Modifier,
     initialCorreo: String = "",
@@ -111,6 +113,7 @@ fun LoginScreen(
                 )
 
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+                if (info != null) Text(info, color = Violet, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                 Spacer(Modifier.height(4.dp))
 
                 PulziButton(
@@ -119,6 +122,21 @@ fun LoginScreen(
                     variant = PulziButtonVariant.Primary,
                     enabled = !busy
                 )
+
+                if (onForgotPassword != null) {
+                    TextButton(
+                        onClick = { onForgotPassword(correo) },
+                        enabled = !busy,
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(
+                            text = "¿Olvidaste tu contraseña?",
+                            color = Violet,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
         }
 

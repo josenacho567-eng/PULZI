@@ -142,6 +142,14 @@ fun ProfileScreen(
                         fontSize = 13.sp,
                         color = Muted
                     )
+                    if (usuario.correo.isNotBlank()) {
+                        Text(
+                            text = usuario.correo,
+                            fontSize = 12.sp,
+                            color = Violet,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
                 }
 
                 Text("ID para invitaciones: ${usuario.id}", color = Muted, fontSize = 12.sp)
@@ -158,24 +166,20 @@ fun ProfileScreen(
                 PulziField(universidad, { universidad = it }, "Universidad")
                 PulziButton("Guardar cambios", { onUpdateProfile(nombre, universidad) })
                 HorizontalDivider()
-                Text("Verificación universitaria (demostración)", fontWeight = FontWeight.Bold, color = Ink)
+                Text("Solicitud de verificación universitaria", fontWeight = FontWeight.Bold, color = Ink)
                 Text(
                     when (usuario.verificacion) {
                         VerificationStatus.NONE -> "Sin solicitud"
                         VerificationStatus.PENDING -> "Solicitud pendiente"
-                        VerificationStatus.APPROVED -> "Aprobada en esta demostración; el correo no fue comprobado"
-                        VerificationStatus.REJECTED -> "Rechazada en esta demostración"
+                        VerificationStatus.APPROVED -> "Solicitud marcada como aprobada; este estado no comprueba el correo"
+                        VerificationStatus.REJECTED -> "Solicitud rechazada"
                     },
                     color = Ink
                 )
                 PulziField(correoUniversitario, { correoUniversitario = it }, "Correo universitario")
                 PulziButton("Solicitar verificación", { onRequestVerification(correoUniversitario) })
                 if (usuario.verificacion == VerificationStatus.PENDING) {
-                    Text("Acción de demostración: decide la solicitud localmente.", color = Ink)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onReviewVerification(true) }) { Text("Aprobar demo") }
-                        TextButton(onClick = { onReviewVerification(false) }) { Text("Rechazar demo") }
-                    }
+                    Text("Tu solicitud está pendiente de revisión. Enviarla no comprueba el correo.", color = Ink)
                 }
                 if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
             }

@@ -203,14 +203,12 @@ class RoomAuthRepository(
         credencialEntity: CredencialEntity,
         temas: Set<String>
     ) {
-        userDao.insertUsuario(userEntity)
-        userDao.insertCredencial(credencialEntity)
-        userDao.updateUsuarioTemas(userEntity.id, temas)
+        userDao.registerCompleto(userEntity, credencialEntity, temas)
         sessionDataStore.saveUserId(userEntity.id)
     }
 
     private suspend fun guardarPerfilEnBaseDeDatos(updatedEntity: UsuarioEntity, temas: Set<String>) {
-        userDao.insertUsuario(updatedEntity)
+        userDao.upsertUsuario(updatedEntity)
         userDao.updateUsuarioTemas(updatedEntity.id, temas)
     }
 
@@ -223,7 +221,7 @@ class RoomAuthRepository(
         updatedUser: UsuarioEntity
     ) {
         userDao.insertVerificacion(verifEntity)
-        userDao.insertUsuario(updatedUser)
+        userDao.upsertUsuario(updatedUser)
     }
 
     private suspend fun cargarPerfilDeBaseDeDatos(userId: String): PerfilCuenta? {

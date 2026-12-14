@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 abstract class UserDao {
 
+    @androidx.room.Upsert
+    abstract suspend fun upsertUsuario(usuario: UsuarioEntity)
+
     @Query("SELECT * FROM usuarios WHERE id = :id")
     abstract suspend fun getUsuarioById(id: String): UsuarioEntity?
 
@@ -30,6 +33,13 @@ abstract class UserDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     abstract suspend fun insertCredencial(credencial: CredencialEntity)
+
+    @Transaction
+    open suspend fun registerCompleto(usuario: UsuarioEntity, credencial: CredencialEntity, temas: Set<String>) {
+        insertUsuario(usuario)
+        insertCredencial(credencial)
+        updateUsuarioTemas(usuario.id, temas)
+    }
 
     @Query("SELECT * FROM credenciales WHERE usuario_id = :usuarioId")
     abstract suspend fun getCredencialByUsuarioId(usuarioId: String): CredencialEntity?
