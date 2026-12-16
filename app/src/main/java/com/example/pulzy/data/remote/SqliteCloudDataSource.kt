@@ -17,6 +17,57 @@ class SqliteCloudDataSource(private val api: SqliteCloudApi = SqliteCloudClient.
     }
     private fun params(key: String, value: String) = buildJsonObject { put(key, value) }
 
+    // Cada método llama exactamente a una Edge Function.
+    private fun chatParams(userId: String, connectionId: String) = buildJsonObject {
+        put("usuario_id", userId)
+        put("conexion_id", connectionId)
+    }
+
+    suspend fun solicitarConexion(id: String, userId: String, recipientId: String) {
+        execute(CloudFunction.SOLICITAR_CONEXION, buildJsonObject {
+            put("id", id)
+            put("usuario_id", userId)
+            put("destinatario_id", recipientId)
+        })
+    }
+
+    suspend fun listarConexiones(userId: String) =
+        execute(CloudFunction.LISTAR_CONEXIONES, params("usuario_id", userId)).jsonArray.map {
+            json.decodeFromJsonElement<ConexionChatDto>(it).toDomain()
+        }
+
+    suspend fun obtenerConexion(userId: String, connectionId: String) =
+        one<ConexionChatDto>(execute(CloudFunction.OBTENER_CONEXION,
+            chatParams(userId, connectionId)))?.toDomain()
+
+    suspend fun aceptarConexion(userId: String, connectionId: String) {
+        execute(CloudFunction.ACEPTAR_CONEXION, chatParams(userId, connectionId))
+    }
+
+    suspend fun bloquearConexion(userId: String, connectionId: String) {
+        execute(CloudFunction.BLOQUEAR_CONEXION, chatParams(userId, connectionId))
+    }
+
+    suspend fun enviarMensaje(id: String, userId: String, connectionId: String, text: String) {
+        execute(CloudFunction.ENVIAR_MENSAJE, buildJsonObject {
+            put("id", id)
+            put("usuario_id", userId)
+            put("conexion_id", connectionId)
+            put("texto", text)
+        })
+    }
+
+    suspend fun listarMensajesConexion(userId: String, connectionId: String) =
+        execute(CloudFunction.LISTAR_MENSAJES_CONEXION,
+            chatParams(userId, connectionId)).jsonArray.map {
+            json.decodeFromJsonElement<MensajeChatDto>(it).toDomain()
+        }
+
+    suspend fun listarMensajesUsuario(userId: String) =
+        execute(CloudFunction.LISTAR_MENSAJES_USUARIO, params("usuario_id", userId)).jsonArray.map {
+            json.decodeFromJsonElement<MensajeChatDto>(it).toDomain()
+        }
+
     internal fun payload(value: JsonElement): JsonElement {
         if (value is JsonObject) {
             for (key in listOf("error", "errors")) {

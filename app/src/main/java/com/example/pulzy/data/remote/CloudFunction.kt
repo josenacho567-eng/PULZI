@@ -2,6 +2,14 @@ package com.example.pulzy.data.remote
 
 /** Funciones adicionales documentadas en el contrato OpenAPI 1.1.0. */
 enum class CloudFunction(val path: String) {
+    SOLICITAR_CONEXION("solicitar_conexion"),
+    LISTAR_CONEXIONES("listar_conexiones"),
+    OBTENER_CONEXION("obtener_conexion"),
+    ACEPTAR_CONEXION("aceptar_conexion"),
+    BLOQUEAR_CONEXION("bloquear_conexion"),
+    ENVIAR_MENSAJE("enviar_mensaje"),
+    LISTAR_MENSAJES_CONEXION("listar_mensajes_conexion"),
+    LISTAR_MENSAJES_USUARIO("listar_mensajes_usuario"),
     COUNT_ACTIVE_RESERVAS_BY_PLAN_ID("count_active_reservas_by_plan_id"),
     COUNT_PENDING_INVITACION("count_pending_invitacion"),
     CREATE_RESERVA_CON_PARTICIPANTES("create_reserva_con_participantes"),

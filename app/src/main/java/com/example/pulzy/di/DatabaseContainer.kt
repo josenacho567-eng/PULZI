@@ -59,6 +59,12 @@ object DatabaseContainer {
         ?: com.example.pulzy.data.remote.HybridSocialDao(database(context).socialDao(), cloud)
             .also { hybridSocial = it }
 
+    private val remoteChat by lazy {
+        com.example.pulzy.data.repository.RemoteConnectionChatRepository(cloud)
+    }
+
+    fun connectionChatRepository(): com.example.pulzy.data.ConnectionChatRepository = remoteChat
+
     private var auth: AuthRepository? = null
 
     @Synchronized
