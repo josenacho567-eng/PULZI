@@ -15,6 +15,9 @@ import com.example.pulzy.model.GroupInvite
 import com.example.pulzy.model.Moment
 import com.example.pulzy.model.MomentComment
 import com.example.pulzy.model.SocialGroup
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,7 +52,7 @@ class SocialViewModel @JvmOverloads constructor(
     application: Application,
     private val groupRepository: GroupRepository = DatabaseContainer.socialRepository(application),
     private val connectionChatRepository: ConnectionChatRepository =
-        (groupRepository as? ConnectionChatRepository) ?: DatabaseContainer.socialRepository(application),
+        DatabaseContainer.connectionChatRepository(),
     private val momentRepository: MomentRepository =
         (groupRepository as? MomentRepository) ?: DatabaseContainer.socialRepository(application),
     private val sessionDataStore: SessionDataStore = DatabaseContainer.sessionDataStore(application)
@@ -94,6 +97,11 @@ class SocialViewModel @JvmOverloads constructor(
             comentarios = comentarios,
             error = error
         )
+    }.retryWhen { cause, _ ->
+        if (cause is CancellationException) return@retryWhen false
+        _error.value = "No se pudieron actualizar los datos. Reintentando…"
+        delay(5_000)
+        true
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -165,6 +173,8 @@ class SocialViewModel @JvmOverloads constructor(
             try {
                 accion(userId)
                 _error.value = null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: ExpectedFailure) {
                 _error.value = e.message
             } catch (_: Exception) {

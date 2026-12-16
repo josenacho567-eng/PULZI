@@ -1,5 +1,9 @@
 package com.example.pulzy.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -152,7 +156,29 @@ fun ProfileScreen(
                     }
                 }
 
-                Text("ID para invitaciones: ${usuario.id}", color = Muted, fontSize = 12.sp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "ID para invitaciones: ${usuario.id}",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    TextButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("ID de usuario", usuario.id))
+                            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) {
+                                Toast.makeText(context, "ID copiado", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        enabled = usuario.id.isNotBlank()
+                    ) {
+                        Text("Copiar ID")
+                    }
+                }
             }
 
         Card(
